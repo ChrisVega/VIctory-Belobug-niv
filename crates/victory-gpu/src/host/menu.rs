@@ -91,6 +91,9 @@ const ITEMS: &[Item] = &[
     Item { var: "VICTORY_HEAP_SYNC_AT_SUBMIT", label: "HEAP RECORDS AT SUBMIT", values: UNSET_ON, live: false },
     // Belobug 6f3ede5b: changed bytes compared and put in in one pass.
     Item { var: "VICTORY_UNDER_FUSED", label: "FUSED COMPARE", values: UNSET_ON, live: false },
+    // Belobug d3a6c2c3: card-memory copies on a copy queue; barrier calls joined.
+    Item { var: "VICTORY_UP_QUEUE", label: "UPLOADS ON COPY QUEUE", values: UNSET_ON, live: false },
+    Item { var: "VICTORY_JOIN_BARRIERS", label: "JOIN BARRIER CALLS", values: UNSET_ON, live: false },
 ];
 /// The lines after the settings.
 const ACTIONS: [&str; 4] = ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];
