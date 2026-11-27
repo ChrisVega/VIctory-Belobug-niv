@@ -43,11 +43,12 @@ $runs = [ordered]@{
     'cbvplace'    = @{ VICTORY_PORT_CONSTANTS = '1'; VICTORY_CBV_IN_PLACE = '1' }
     'rootraw'     = @{ VICTORY_ROOT_CBV_RAW = '1' }
     'cbvshare'    = @{ VICTORY_CBV_SHARE = '1' }
+    'unwatched'   = @{ VICTORY_UNWATCHED_DIFF = '1' }
     'all'         = @{
         VICTORY_PORT_DESCRIPTORS = '1'; VICTORY_HEAP_SYNC_AT_SUBMIT = '1'; VICTORY_UNDER_FUSED = '1'
         VICTORY_JOIN_BARRIERS = '1'; VICTORY_UP_QUEUE = '1'; VICTORY_METER_THREAD = '1'
         VICTORY_PORT_CONSTANTS = '1'; VICTORY_CBV_IN_PLACE = '1'; VICTORY_ROOT_CBV_RAW = '1'
-        VICTORY_CBV_SHARE = '1'
+        VICTORY_CBV_SHARE = '1'; VICTORY_UNWATCHED_DIFF = '1'
     }
 }
 # -Hardware: settings sized for a 6-core / 12-thread CPU and a 16 GB card with Resizable BAR. The base

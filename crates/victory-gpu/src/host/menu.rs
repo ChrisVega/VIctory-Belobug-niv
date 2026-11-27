@@ -104,6 +104,8 @@ const ITEMS: &[Item] = &[
     Item { var: "VICTORY_LANE_CORE", label: "SUBMIT THREAD OWN CORE", values: UNSET_ON, live: false },
     // crate::cbv_place::share_on: a list copies the same constant buffer once.
     Item { var: "VICTORY_CBV_SHARE", label: "SHARE CONSTANT COPIES", values: UNSET_ON, live: false },
+    // shadow::unwatched_diff: unwatched memory copied and sent page by page where it changed.
+    Item { var: "VICTORY_UNWATCHED_DIFF", label: "UNWATCHED PAGES BY SUM", values: UNSET_ON, live: false },
 ];
 /// The lines after the settings.
 const ACTIONS: [&str; 4] = ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];
