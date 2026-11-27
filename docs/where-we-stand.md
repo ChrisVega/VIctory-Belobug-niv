@@ -51,13 +51,24 @@ has more room.
 ## Most pressing issues, in order
 
 1. **The CPU-bound submit thread.** On a non-X3D CPU this is the frame rate.
-   Belobug's newest renderer patches cut exactly this thread on the 7900 XTX and are
-   *not* in this base: `VICTORY_PORT_DESCRIPTORS` (no scan of ~600,000 descriptor
-   slots a frame), `VICTORY_PORT_CBV` (constant buffers read in place, ~22,000 fills a
-   frame to none, -4.7 ms), `VICTORY_PORT_GUARD` (-2 ms) and the newer
-   `VICTORY_PORT_JOURNAL`. They are CPU-side and should help NVIDIA too, but the base is
-   146 commits / ~20,000 lines behind Belobug, so porting them is real work. Largest
-   expected gain.
+   Belobug's renderer patches for this thread, where they stand here:
+
+   | Belobug patch | Here | Why |
+   |---|---|---|
+   | Port 1 `VICTORY_PORT_CONSTANTS` | in (from trustno1-coder), off by default | |
+   | Port 2 `VICTORY_PORT_DESCRIPTORS` | **ported** (c4af2432, d9f92143, 72d61a87), off by default, F1 menu "DESCRIPTOR STORES MARKED" | the title's six descriptor stores marked instead of scanning ~600,000 slots a frame; patch sites byte-checked |
+   | Port 5 `VICTORY_PORT_CBV` | not ported | reads constant buffers through raw twin slots, which need 2^22-view heaps; NVIDIA caps at ~1M, so the base turns twins off there. Needs an NVIDIA design. |
+   | Port 6 `VICTORY_PORT_GUARD` | not ported | rebuilds the write-guard lock (`watch.rs`) a different way from this base's own fix (faults settle outside the lock, from myokex); 11 conflicting places in the subtlest concurrency code. Not merged blind. |
+   | Port 7 heaps' half | in as `VICTORY_HEAP_SYNC_AT_SUBMIT` (trustno1-coder), off by default, F1 menu "HEAP RECORDS AT SUBMIT" | |
+   | Port 7 journal half | not ported | 760 lines of the same `watch.rs` lock rework as port 6 |
+
+   A full merge of Belobug (146 commits) was tried: ~230 conflicts in the GPU core where
+   foxhound and trustno1-coder rebuilt descriptor handling for NVIDIA. Not done.
+
+   **To try at home:** play once as is, then with F1 → DESCRIPTOR STORES MARKED on, then
+   also HEAP RECORDS AT SUBMIT on; compare the F3 panel's frame time in the same spot.
+   The log says `renderer port 2: N of 6 descriptor record stores of the title patched`;
+   fewer than 6 means the game build's bytes differ there and those sites were left alone.
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,
    decides what comes first.
