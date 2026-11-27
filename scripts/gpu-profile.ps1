@@ -1,23 +1,27 @@
-# Where the card's time goes on this PC, and which of the title's shaders still need 64-lane waves on
-# NVIDIA's 32-lane ones: the two things GPU-side work here is chosen from. Not run yet on Windows: report
-# what goes wrong.
+# Where the time goes on this PC, on the processor and on the card, and which of the title's shaders still
+# need 64-lane waves on NVIDIA's 32-lane ones: what the next work here is chosen from. Not run yet on
+# Windows: report what goes wrong.
 #
-#   .\scripts\gpu-profile.ps1 -Exe 'D:\MyDump\game_scarlett_master.exe'            both parts
+#   .\scripts\gpu-profile.ps1 -Exe 'D:\MyDump\game_scarlett_master.exe'            all three parts
 #   .\scripts\gpu-profile.ps1 -Exe ... -CensusOnly                                  only the shader census
-#   .\scripts\gpu-profile.ps1 -Exe ... -TimingOnly                                  only the timed game run
+#   .\scripts\gpu-profile.ps1 -Exe ... -CpuOnly                                     only the processor's session
+#   .\scripts\gpu-profile.ps1 -Exe ... -TimingOnly                                  only the card's session
 #
 # 1. Shader census (no game window; a few minutes, every core): `victory translate` over the game's folder
 #    as a 32-lane card sees it, with VICTORY_WAVE_WHY=1, so each program kept at 64 lanes, and why, is
 #    written down.
-# 2. Timed run (the diagnostics build, which is slower; it is built first if missing): every list runs on
-#    its own and is timed on the card (VICTORY_GPU_TIMING=1), and a timeline of 3 frames is written at
-#    -At seconds. Load a save, stand still in a busy street before -At seconds, stay ~30 s, quit.
-# Everything goes to baseline\gpu-<time>\: send that folder back (zip it; timeline.json can be large).
+# 2. The processor's session (the diagnostics build, built first if missing): stacks of the busiest threads
+#    sampled for 30 s, a timeline of 3 frames, the locks' waits. Load a save, stand still in a busy street
+#    before -At seconds (150), stay ~45 s, quit.
+# 3. The card's session: every list timed on the card (VICTORY_GPU_TIMING=1). Same spot, ~30 s, quit.
+# Everything goes to baseline\gpu-<time>\: send that folder back (zip it; the timelines and victory.pdb,
+# the build's symbols, are large but compress well).
 param(
     [Parameter(Mandatory)][string]$Exe,
     [int]$At = 150,
     [switch]$CensusOnly,
     [switch]$TimingOnly,
+    [switch]$CpuOnly,
     [hashtable]$More = @{}
 )
 # (Not 'Stop': Windows PowerShell 5.1 makes an error of every line a program writes to a redirected error
@@ -41,7 +45,7 @@ $ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory 
     ($gpu | Format-List | Out-String).Trim()
 ) | Set-Content (Join-Path $out 'system.txt')
 
-if (-not $TimingOnly) {
+if (-not $TimingOnly -and -not $CpuOnly) {
     $victory = Join-Path $repo 'target\release\victory.exe'
     if (-not (Test-Path $victory)) {
         Write-Host 'Building the release layer first...'
@@ -73,16 +77,8 @@ if (-not $TimingOnly) {
     $summary | Select-Object -First 30 | Write-Host
 }
 
-if (-not $CensusOnly) {
-    $switches = @{
-        VICTORY_GPU_TIMING      = '1'
-        VICTORY_D3D12_DRED      = 'light'   # the commands are noted with it, so slow lists name theirs
-        VICTORY_TIMELINE        = (Join-Path $out 'timeline.json')
-        VICTORY_TIMELINE_AT     = "$At"
-        VICTORY_TIMELINE_FRAMES = '3'
-        # The census of which title memory the host could open in place (30 and 150 s in; crate::inplace).
-        VICTORY_INPLACE_PROBE   = '1'
-    }
+# One session of the diagnostics build with `$switches`, its log and a summary of it kept under `$label`.
+function Start-Session([string]$label, [hashtable]$switches, [string]$say) {
     foreach ($k in $More.Keys) { $switches[$k] = $More[$k] }
     $menuFile = Join-Path $repo 'victory-settings.txt'
     $aside = "$menuFile.gpu-aside"
@@ -90,7 +86,7 @@ if (-not $CensusOnly) {
     $logs = Join-Path $env:LOCALAPPDATA 'victory\logs'
     $before = Get-Date
     Write-Host ''
-    Write-Host "Timed run (diagnostics build). Be standing in a busy street before $At s, stay until about $($At + 30) s, then quit."
+    Write-Host $say
     try {
         & (Join-Path $PSScriptRoot 'play-foxhound.ps1') -Exe $Exe -Build diag -More $switches
     } finally {
@@ -99,13 +95,42 @@ if (-not $CensusOnly) {
     $log = Get-ChildItem $logs -Filter '*.log' -ErrorAction SilentlyContinue |
         Where-Object LastWriteTime -ge $before | Sort-Object LastWriteTime | Select-Object -Last 1
     if ($log) {
-        Copy-Item $log.FullName (Join-Path $out 'run.log')
-        Select-String -Path $log.FullName -Pattern "the card's time by|ms/frame \(|host wave lanes|host view heaps hold|renderer port 2:|the title asks for processors|memory: |memory, what holds it|left out|in place" |
-            Select-Object -Last 60 | ForEach-Object { $_.Line } | Set-Content (Join-Path $out 'run-summary.txt')
-        Get-Content (Join-Path $out 'run-summary.txt') | Select-Object -Last 12 | Write-Host
+        Copy-Item $log.FullName (Join-Path $out "$label.log")
+        $wanted = "the card's time by|ms/frame \(|host wave lanes|host view heaps hold|renderer port 2:|the title asks for processors|memory: |memory, what holds it|left out|in place|ranges held|frame account|woken"
+        Select-String -Path $log.FullName -Pattern $wanted |
+            Select-Object -Last 80 | ForEach-Object { $_.Line } | Set-Content (Join-Path $out "$label-summary.txt")
+        Get-Content (Join-Path $out "$label-summary.txt") | Select-Object -Last 8 | Write-Host
     } else {
         Write-Host "No new log in $logs."
     }
+}
+
+if (-not $CensusOnly -and -not $TimingOnly) {
+    # Where the processor's time goes: stacks of the busiest threads every 2 ms for 30 s
+    # (VICTORY_PROFILE), a timeline of 3 frames with every wait and who ended it, the locks' waits on the
+    # frame-rate lines, and the census of title memory the host could open in place.
+    Start-Session 'cpu' @{
+        VICTORY_PROFILE         = "$($At + 5),$($At + 35),2,$(Join-Path $out 'cpu-stacks.txt')"
+        VICTORY_TIMELINE        = (Join-Path $out 'cpu-timeline.json')
+        VICTORY_TIMELINE_AT     = "$At"
+        VICTORY_TIMELINE_FRAMES = '3'
+        VICTORY_INPLACE_PROBE   = '1'
+    } "Session 1 of 2, the processor's side (diagnostics build). Be standing in a busy street before $At s, stay until about $($At + 45) s, then quit."
+    # The stacks name code by module and offset: the build's symbols turn them into function names.
+    $pdb = Join-Path $repo 'target\diag\victory.pdb'
+    if ((Test-Path $pdb) -and (Get-Item $pdb).Length -lt 1500000000) { Copy-Item $pdb $out }
+    Copy-Item (Join-Path $repo 'target\diag\victory.exe') $out -ErrorAction SilentlyContinue
+}
+if (-not $CensusOnly -and -not $CpuOnly) {
+    # Where the card's time goes: every list runs on its own and is timed (this changes how the
+    # processor's side runs, which is why it is a session of its own).
+    Start-Session 'gpu' @{
+        VICTORY_GPU_TIMING      = '1'
+        VICTORY_D3D12_DRED      = 'light'   # the commands are noted with it, so slow lists name theirs
+        VICTORY_TIMELINE        = (Join-Path $out 'gpu-timeline.json')
+        VICTORY_TIMELINE_AT     = "$At"
+        VICTORY_TIMELINE_FRAMES = '3'
+    } "Session 2 of 2, the card's side (every list timed: slower). Same spot before $At s, stay until about $($At + 30) s, then quit."
 }
 Write-Host ''
 Write-Host "Done. Send the folder $out back."
