@@ -2396,13 +2396,16 @@ unsafe fn word_runs_avx2(title: &[u8], held: &[u8]) -> Vec<(usize, usize)> {
 
 /// Whether [`Shadow::merge_under_writes`] puts the title's bytes into the
 /// CPU's side of a copy in the card's memory as it compares, a block of 32
-/// bytes where one of its words differs (`VICTORY_UNDER_FUSED=0`: the runs
+/// bytes where one of its words differs (`VICTORY_UNDER_FUSED=1`; unset: the runs
 /// are found first and copied one by one afterwards, as before). The same
 /// bytes end up there: the words of a block that do not differ are equal.
 /// In session play-1125-1724 a frame had 190,000 runs in 400 pages, each
 /// a copy of a few bytes of its own.
 fn under_fused() -> bool {
-    crate::toggled!("VICTORY_UNDER_FUSED")
+    // Off by default on this fork until measured on an NVIDIA PC (on in
+    // Belobug's, where it was measured on the RX 7900 XTX).
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::switch::on("VICTORY_UNDER_FUSED"))
 }
 
 /// [`word_runs`], and every 32-byte block of `held` in which a word differs
