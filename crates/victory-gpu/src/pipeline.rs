@@ -141,6 +141,26 @@ pub(crate) struct Translated {
     pub(crate) picks: std::sync::atomic::AtomicU8,
 }
 
+impl Translated {
+    /// Whether root SRV `slot` of the translation is a root constant buffer
+    /// of the title's read as raw bytes (`VICTORY_ROOT_CBV_RAW=1`,
+    /// `victory_shader::emit::root_constants_raw`): with the switch, a root
+    /// descriptor the title's shader names as a constant buffer, or does not
+    /// name, is read through `t<slot>` (the translator's
+    /// `Lower::root_constants_raw`); one it names as an SRV is the title's
+    /// own. Such a slot is bound as a root constant buffer was: a root
+    /// descriptor of at most 64 KiB brought up to date, not a one-view table
+    /// of all that is left of its buffer.
+    pub(crate) fn raw_constants(&self, slot: u8) -> bool {
+        victory_shader::emit::root_constants_raw()
+            && self
+                .used
+                .iter()
+                .find(|u| u.root == victory_shader::RootType::Descriptor && u.slot == slot)
+                .is_none_or(|u| u.kind == victory_shader::ResourceType::Cbv)
+    }
+}
+
 #[cfg(windows)]
 impl Shader {
     /// The translation, made on first use; a shader that does not

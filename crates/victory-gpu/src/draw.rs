@@ -1135,7 +1135,11 @@ type TargetKey = (usize, (usize, [u32; 7]));
 /// streams of a cutscene frame reach further, and what lay past the first
 /// megabyte was never brought up to date - meshes without bodies, exploded
 /// triangles. `VICTORY_ROOT_VIEW_MB` sets a limit again.)
-fn root_view(list: &HostList, address: u64, srv: bool) -> Option<u64> {
+///
+/// `constants`: a root constant buffer read as raw bytes through a root SRV
+/// (`Translated::raw_constants`): 64 KiB as a constant buffer, wherever it
+/// starts as an SRV, so nothing is copied.
+fn root_view(list: &HostList, address: u64, srv: bool, constants: bool) -> Option<u64> {
     static LIMIT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
     let limit = *LIMIT.get_or_init(|| {
         std::env::var("VICTORY_ROOT_VIEW_MB")
@@ -1146,7 +1150,7 @@ fn root_view(list: &HostList, address: u64, srv: bool) -> Option<u64> {
     let shadow = crate::shadow::find(address, 1)?;
     let len = shadow
         .left(address)
-        .min(if srv { limit } else { 1 << 16 });
+        .min(if srv && !constants { limit } else { 1 << 16 });
     let gpu = shadow.gpu(address);
     if srv || gpu % 256 == 0 {
         shadow.refresh(list, address, len);
@@ -2106,7 +2110,8 @@ impl State {
                         }
                         continue;
                     }
-                    let tabled = srv && crate::pipeline::host::bounded_root_srvs();
+                    let constants = srv && t.raw_constants(slot);
+                    let tabled = srv && !constants && crate::pipeline::host::bounded_root_srvs();
                     let Some(&Root::View(address)) = self.roots_ref(compute).get(usize::from(slot))
                     else {
                         once!(slot, "a shader reads a root view the title did not set");
@@ -2128,7 +2133,7 @@ impl State {
                         }
                         continue;
                     }
-                    let Some(mut gpu) = root_view(list, address, srv) else {
+                    let Some(mut gpu) = root_view(list, address, srv, constants) else {
                         continue;
                     };
                     if biased {
@@ -4805,10 +4810,11 @@ impl State {
                             continue;
                         };
                         let slot = (heap_at, index);
-                        list.defer_constants(to, address as *const u8, size as usize, slot);
                         if share {
-                            list.constants_noted(heap_at, address as *const u8, size as usize, &buffer, gpu);
+                            list.defer_constants_noted(to, address as *const u8, size as usize, slot, &buffer, gpu);
                             crate::cbv_place::shared(false, size);
+                        } else {
+                            list.defer_constants(to, address as *const u8, size as usize, slot);
                         }
                         host.constant_at(index, &buffer, gpu, size);
                     }

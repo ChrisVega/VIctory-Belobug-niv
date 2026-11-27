@@ -2479,10 +2479,11 @@ struct Deferred {
     /// With `VICTORY_CBV_SHARE=1` ([`crate::cbv_place::share_on`]): the
     /// constant buffers [`HostList::defer_constants`] copies since the list
     /// last wrote title memory (title heap, source, bytes): the buffer and
-    /// address of the copy, and its step in `copies`. All of a list's fills
+    /// address of the copy, its step in `copies` when last seen and where it
+    /// copies to. All of a list's fills
     /// are taken at its submission, so a second table naming the same bytes
     /// gets the same copy.
-    constants: std::collections::HashMap<(usize, usize, usize), (ID3D12Resource, u64, usize), std::hash::BuildHasherDefault<AddressHash>>,
+    constants: std::collections::HashMap<(usize, usize, usize), (ID3D12Resource, u64, usize, usize), std::hash::BuildHasherDefault<AddressHash>>,
     /// Textures whose contents the list brings up to date.
     textures: std::collections::HashSet<usize, std::hash::BuildHasherDefault<AddressHash>>,
     /// Bottom-of-pipe writes, done once the list has run: address, what,
@@ -7442,25 +7443,45 @@ impl HostList {
             .push(Step::Fill(dst as usize, src as usize, len, Some(card_steps::FillTo::Slot(slot.0, slot.1))));
     }
 
-    /// With `VICTORY_CBV_SHARE=1`: notes the fill [`HostList::defer_constants`]
-    /// just recorded, of `len` bytes at `src` for a slot of `heap`, into
-    /// `buffer` at `gpu`, for [`HostList::constants_shared`].
-    pub(crate) fn constants_noted(&self, heap: usize, src: *const u8, len: usize, buffer: &ID3D12Resource, gpu: u64) {
+    /// With `VICTORY_CBV_SHARE=1`: [`HostList::defer_constants`] of `len`
+    /// bytes at `src` for `slot` of title heap `heap` into `buffer` at `gpu`
+    /// (mapped at `dst`), noted for [`HostList::constants_shared`]. One hold
+    /// of the list's steps for both, so the note names this very step.
+    pub(crate) fn defer_constants_noted(
+        &self,
+        dst: *mut u8,
+        src: *const u8,
+        len: usize,
+        (heap, slot): (usize, u32),
+        buffer: &ID3D12Resource,
+        gpu: u64,
+    ) {
         let mut deferred = self.deferred();
-        let step = deferred.copies.len().wrapping_sub(1);
-        deferred.constants.insert((heap, src as usize, len), (buffer.clone(), gpu, step));
+        deferred.copies.push(Step::Fill(dst as usize, src as usize, len, Some(card_steps::FillTo::Slot(heap, slot))));
+        let step = deferred.copies.len() - 1;
+        deferred.constants.insert((heap, src as usize, len), (buffer.clone(), gpu, step, dst as usize));
     }
 
     /// With `VICTORY_CBV_SHARE=1`: the copy an earlier table of this list made
     /// of the same `len` bytes at `src` for `heap`, if there is one, with
     /// `slot` added to the slots its fill shows (so that a fill done on the
     /// card, `card_steps`, makes every one of them show its buffer).
+    ///
+    /// The fill is known by where it copies to, which no other step of the
+    /// list does: refreshes found on another thread are put among the steps
+    /// before it later ([`HostList::take_coming`]), so its place is looked
+    /// for from where it was on.
     pub(crate) fn constants_shared(&self, heap: usize, src: *const u8, len: usize, slot: u32) -> Option<(ID3D12Resource, u64)> {
         let mut deferred = self.deferred();
         let key = (heap, src as usize, len);
-        let &(_, _, step) = deferred.constants.get(&key)?;
-        let shared = match deferred.copies.get_mut(step) {
-            Some(Step::Fill(_, s, l, to)) if *s == src as usize && *l == len => match to {
+        let &(_, _, was, dst) = deferred.constants.get(&key)?;
+        let is_it = |step: &Step| matches!(step, Step::Fill(d, s, l, _) if *d == dst && *s == src as usize && *l == len);
+        let at = match deferred.copies.get(was) {
+            Some(step) if is_it(step) => Some(was),
+            _ => deferred.copies.iter().skip(was).position(is_it).map(|n| was + n),
+        };
+        let shared = match at.and_then(|at| deferred.copies.get_mut(at)) {
+            Some(Step::Fill(_, _, _, to)) => match to {
                 Some(card_steps::FillTo::Slot(h, first)) if *h == heap => {
                     *to = Some(card_steps::FillTo::Shared(heap, vec![*first, slot]));
                     true
@@ -7473,12 +7494,14 @@ impl HostList {
             },
             _ => false,
         };
-        if !shared {
-            // (Its step is not the fill it was: not shared.)
+        let Some(at) = at.filter(|_| shared) else {
+            // (Its step is not there as it was: not shared.)
             deferred.constants.remove(&key);
             return None;
-        }
-        deferred.constants.get(&key).map(|(buffer, gpu, _)| (buffer.clone(), *gpu))
+        };
+        let entry = deferred.constants.get_mut(&key)?;
+        entry.2 = at;
+        Some((entry.0.clone(), entry.1))
     }
 
     /// As [`HostList::defer_fill`], for the beginning of a buffer

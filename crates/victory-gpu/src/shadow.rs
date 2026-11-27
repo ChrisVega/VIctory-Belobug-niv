@@ -26,11 +26,6 @@ use crate::watch::PAGE;
 
 /// A title buffer's host copy.
 pub(crate) struct Shadow {
-    /// With `VICTORY_UNWATCHED_DIFF=1` ([`unwatched_diff`]): a sum of each of
-    /// title memory's whole pages of 4 KiB ([`SUM_PAGE`], from the one `start` lies in on)
-    /// as last copied while nothing watched its writes (0: none known);
-    /// empty until then.
-    page_sums: Mutex<Vec<u64>>,
     /// Title memory's pages of 4 KiB (from the one `start` lies in on), a bit
     /// each, that what shaders wrote was put into since a refresh last looked
     /// at them ([`Shadow::take_landed`]); empty until then.
@@ -1378,23 +1373,30 @@ fn give_back(v: Vec<u8>) {
     drop(gone);
 }
 
-/// Whether memory nothing watches the writes of is put into its copies page
-/// by page where a page changed, not whole at every refresh
-/// (`VICTORY_UNWATCHED_DIFF=1`, off by default; [`Shadow::copy_changed_pages`]).
-/// Such memory (neither write-watched by the kernel nor guarded by us) was
-/// copied whole by every refresh and sent to the card whole: some 30 ms a
-/// frame of the heaps' buffer pass when it was measured (`draw.rs`). Each
-/// page is still read, into a buffer of ours, and summed (64 bits, eight
-/// lanes); one whose sum is the one it had when last copied is neither
-/// written into the copy nor sent. A change that keeps the sum is missed:
-/// one in 2^64 for changes that look like noise, so not a concern next to
-/// a stale page at every refresh.
+/// Whether memory nothing watches the writes of is compared with what its
+/// copy holds, and only what differs put in and sent to the card
+/// (`VICTORY_UNWATCHED_DIFF=1`, off by default), where the copy has a side in
+/// the card's memory.
+///
+/// Such memory (neither write-watched by the kernel nor guarded by us) is
+/// copied whole into the copy's CPU side by every refresh
+/// ([`Shadow::update_free`]) and marked to go up to the card whole: two
+/// copies of every byte a refresh, changed or not (some 30 ms a frame of the
+/// heaps' buffer pass when that was measured, `draw.rs`). With the switch it
+/// goes the way a watched page does under [`send_changed`]
+/// ([`Shadow::take_compared`]): title memory is read once, compared with the
+/// CPU's side, and the dwords that differ are stored and sent. What that
+/// rests on is said there (the CPU's side is what the card's was last known
+/// to hold; both began as zeros); what it compares with is the copy itself,
+/// so whatever else wrote the copy meanwhile is seen. A copy with no side in
+/// the card's memory, and title memory in place, go as before.
 pub(crate) fn unwatched_diff() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| crate::switch::on("VICTORY_UNWATCHED_DIFF"))
 }
 
-/// Since the last line: unwatched pages found as they were, and changed.
+/// Since the last line, of unwatched memory compared ([`unwatched_diff`]):
+/// bytes looked at, and bytes that differed.
 static UNWATCHED_DIFF: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
 /// The line of every second, with [`unwatched_diff`].
@@ -1402,46 +1404,17 @@ pub(crate) fn unwatched_diff_line(frames: f64) {
     if !unwatched_diff() || frames <= 0.0 {
         return;
     }
-    let [same, changed] = UNWATCHED_DIFF.each_ref().map(|n| n.swap(0, Ordering::Relaxed));
-    if same + changed == 0 {
+    let [looked, differed] = UNWATCHED_DIFF.each_ref().map(|n| n.swap(0, Ordering::Relaxed));
+    if looked == 0 {
         return;
     }
     tracing::info!(
-        "unwatched memory page by page (VICTORY_UNWATCHED_DIFF=1) per frame: {:.0} pages as they were (not copied, not sent, \
-         {:.1} MB), {:.0} changed and copied ({:.1} % as they were)",
-        same as f64 / frames,
-        same as f64 * SUM_PAGE as f64 / frames / 1e6,
-        changed as f64 / frames,
-        same as f64 * 100.0 / (same + changed) as f64,
+        "unwatched memory compared with its copies (VICTORY_UNWATCHED_DIFF=1) per frame: {:.2} MB looked at, {:.2} MB \
+         differed and went up ({:.1} % as it was: neither stored nor sent)",
+        looked as f64 / frames / 1e6,
+        differed as f64 / frames / 1e6,
+        (looked - differed.min(looked)) as f64 * 100.0 / looked as f64,
     );
-}
-
-/// The pages [`Shadow::copy_changed_pages`] sums: the kernel's, so that a
-/// small change costs one of them (`PAGE`, the watch's block, is 64 KiB).
-const SUM_PAGE: usize = 4096;
-
-/// A 64-bit sum of a page, never 0 (which means "none known"): each word,
-/// mixed with its place, multiplied and added into one of eight lanes (the
-/// multiplies do not wait on one another, so it keeps up with reading the
-/// page: ~21 GB/s from cache on an AVX-512 processor, against 5.8 for a
-/// chained form), then the lanes mixed. Checked on a page: every single-bit
-/// change, words, bytes and blocks swapped, and pairs of changes found.
-fn page_sum(page: &[u8; SUM_PAGE]) -> u64 {
-    let mut h = [0u64; 8];
-    for (i, chunk) in page.chunks_exact(64).enumerate() {
-        for lane in 0..8 {
-            let w = u64::from_le_bytes(chunk[lane * 8..lane * 8 + 8].try_into().unwrap_or_default());
-            let k = 0x9E37_79B9_7F4A_7C15u64.wrapping_mul((i * 8 + lane) as u64 * 2 + 1);
-            h[lane] = h[lane].wrapping_add((w ^ k).wrapping_mul(k | 1));
-        }
-    }
-    let mut x = 0u64;
-    for (lane, v) in h.iter().enumerate() {
-        x ^= v.rotate_left(lane as u32 * 8);
-        x = x.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
-        x ^= x >> 33;
-    }
-    x.max(1)
 }
 
 const NOT_WATCHED: u8 = 2;
@@ -3452,7 +3425,6 @@ impl Shadow {
         LIVE[0].fetch_add(1, Ordering::Relaxed);
         LIVE[1].fetch_add(len, Ordering::Relaxed);
         Shadow {
-            page_sums: Mutex::default(),
             landings: Mutex::default(),
             landing: Default::default(),
             width: Default::default(),
@@ -4348,8 +4320,10 @@ impl Shadow {
             }
             self.watched.store(NOT_WATCHED, Ordering::Relaxed);
         }
-        if unwatched_diff() && !self.in_place() && !crate::host::upcheck::on() {
-            return self.copy_changed_pages(from, to);
+        if unwatched_diff() && self.card.is_some() && !self.in_place() {
+            let (start, end) = (self.start as usize, (self.start + self.len) as usize);
+            let (from, to) = (from.max(start), to.min(end));
+            return if from < to { self.take_compared(from, to, false, true) } else { 0 };
         }
         #[cfg(feature = "diagnostics")]
         crate::copystat::add(crate::copystat::C::WholeBytes, (to - from) as u64);
@@ -4599,10 +4573,6 @@ impl Shadow {
     /// Copies title memory `[from, to)` (inside the buffer) into the copy;
     /// `known`: the copy held it before ([`send_changed`]).
     fn take(&self, from: usize, to: usize, known: bool) -> usize {
-        thread_local! {
-            /// A page of title memory, as read.
-            static TITLE: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
-        }
         let Some(card) = self.card.as_ref().filter(|_| self.changes_only.load(Ordering::Relaxed) || send_changed()) else {
             if known && self.card.is_some() && self.landing.load(Ordering::Acquire) && land_echo() && !crate::host::upcheck::on() {
                 return self.take_landed(from, to);
@@ -4610,6 +4580,18 @@ impl Shadow {
             return self.copy(from, to);
         };
         let whole = !known && card.before.lock().unwrap_or_else(|e| e.into_inner()).is_none();
+        self.take_compared(from, to, whole, false)
+    }
+
+    /// Title memory `[from, to)` (inside the buffer) read once and compared
+    /// with the copy's CPU side: the dwords that differ are stored there and
+    /// marked to go up to the card (all of them if `whole`). `unwatched`: for
+    /// [`unwatched_diff`]'s count.
+    fn take_compared(&self, from: usize, to: usize, whole: bool, unwatched: bool) -> usize {
+        thread_local! {
+            /// A page of title memory, as read.
+            static TITLE: std::cell::RefCell<Vec<u8>> = const { std::cell::RefCell::new(Vec::new()) };
+        }
         let start = self.start as usize;
         TITLE.with_borrow_mut(|title| {
             title.resize(PAGE, 0);
@@ -4640,79 +4622,14 @@ impl Shadow {
                 }
                 SEND[2].fetch_add(runs.iter().map(|r| r.1 as u64).sum(), Ordering::Relaxed);
                 SEND[3].fetch_add(runs.len() as u64, Ordering::Relaxed);
+                if unwatched {
+                    UNWATCHED_DIFF[0].fetch_add(n as u64, Ordering::Relaxed);
+                    UNWATCHED_DIFF[1].fetch_add(runs.iter().map(|r| r.1 as u64).sum(), Ordering::Relaxed);
+                }
                 at += n;
             }
         });
         to - from
-    }
-
-    /// [`Shadow::copy`] for memory nothing watches the writes of
-    /// ([`unwatched_diff`]): each whole page of 4 KiB in `[from, to)` is read
-    /// into a buffer of ours, summed, and put into the copy (and sent to the
-    /// card) only if its sum differs from the one it had when last put in.
-    /// The parts of pages at the ends are copied as before. The bytes put in.
-    fn copy_changed_pages(&self, from: usize, to: usize) -> usize {
-        let (start, end) = (self.start as usize, (self.start + self.len) as usize);
-        let (from, to) = (from.max(start), to.min(end));
-        if from >= to {
-            return 0;
-        }
-        let first_page = from.div_ceil(SUM_PAGE);
-        let last_page = to / SUM_PAGE;
-        if first_page >= last_page {
-            return self.copy(from, to);
-        }
-        let mut put = 0;
-        // The parts of pages at the two ends.
-        if from < first_page * SUM_PAGE {
-            put += self.copy(from, first_page * SUM_PAGE);
-        }
-        if last_page * SUM_PAGE < to {
-            put += self.copy(last_page * SUM_PAGE, to);
-        }
-        let base = start / SUM_PAGE;
-        let pages = end.div_ceil(SUM_PAGE) - base;
-        let mut page = [0u8; SUM_PAGE];
-        let mut runs: Vec<(usize, usize)> = Vec::new();
-        let (mut same, mut changed) = (0u64, 0u64);
-        {
-            let mut sums = self.page_sums.lock().unwrap_or_else(|e| e.into_inner());
-            if sums.len() != pages {
-                sums.clear();
-                sums.resize(pages, 0);
-            }
-            for p in first_page..last_page {
-                let at = p * SUM_PAGE;
-                if !crate::host::read_into(at as *const u8, &mut page) {
-                    // Not all there: as before (it zeroes what is not).
-                    sums[p - base] = 0;
-                    put += self.copy(at, at + SUM_PAGE);
-                    continue;
-                }
-                let sum = page_sum(&page);
-                if sums[p - base] == sum {
-                    same += 1;
-                    continue;
-                }
-                sums[p - base] = sum;
-                changed += 1;
-                // SAFETY: a whole page inside the buffer's mapping (`from` and
-                // `to` are within it), and our own bytes.
-                unsafe { std::ptr::copy_nonoverlapping(page.as_ptr(), self.data.add(at - start), SUM_PAGE) };
-                match runs.last_mut() {
-                    Some(last) if last.1 == at - start => last.1 += SUM_PAGE,
-                    _ => runs.push((at - start, at - start + SUM_PAGE)),
-                }
-            }
-        }
-        // After the bytes are in: a snapshot taken meanwhile is not current.
-        for &(a, b) in &runs {
-            self.changed(a, b);
-        }
-        self.card_changed_runs(runs.iter().copied());
-        UNWATCHED_DIFF[0].fetch_add(same, Ordering::Relaxed);
-        UNWATCHED_DIFF[1].fetch_add(changed, Ordering::Relaxed);
-        put + changed as usize * SUM_PAGE
     }
 
     /// Copies title memory `[from, to)`, cut to the buffer, into the copy.

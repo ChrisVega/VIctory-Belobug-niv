@@ -475,7 +475,8 @@ impl HostPipeline {
         let mut samplers = Vec::new();
         let mut bound = Vec::new();
         for &(shader, visibility) in &stages {
-            let t = &shader.translated()?.host;
+            let translated = shader.translated()?;
+            let t = &translated.host;
             let mut stage = Stage {
                 shader: shader.clone(),
                 user_data: None,
@@ -527,7 +528,11 @@ impl HostPipeline {
                             || slot == victory_shader::emit::SLOT_TABLE_STRIDES
                             || slot == victory_shader::emit::SLOT_MEMORY
                     };
-                    if (uav || kind == D3D12_ROOT_PARAMETER_TYPE_SRV) && !ours && bounded_root_srvs() {
+                    // A root constant buffer read as raw bytes
+                    // (`Translated::raw_constants`) stays a root
+                    // descriptor, as it was as a constant buffer.
+                    let constants = kind == D3D12_ROOT_PARAMETER_TYPE_SRV && !ours && translated.raw_constants(slot);
+                    if (uav || kind == D3D12_ROOT_PARAMETER_TYPE_SRV) && !ours && !constants && bounded_root_srvs() {
                         // A one-view table: the view's size bounds the
                         // reads (and a root UAV's writes), which a root
                         // descriptor leaves unbounded.
