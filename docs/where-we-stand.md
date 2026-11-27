@@ -89,6 +89,21 @@ has more room.
    nothing to take today. **cool_fox** (codec-d, "CGBJ") was taken down on 2026-11-26; its mirrors
    are not used here.
 
+   From the cool_fox line (DoubleGhosty/cool_fox; codec-d/cool_fox itself is gone, and its last
+   commits are in this base already): 266b34e1 (wave64 SCC branches lowered wave-wide on 32-lane
+   hosts: more programs translate for NVIDIA), 063496d3 (one descriptor snapshot shared by a draw's
+   stages), 0904dc8f (AddressHash for per-draw maps), and VIctory fixes ba5b85eb, 4095721c,
+   990f2687. DoubleGhosty's ports 6 and 7 conflict here as much as Belobug's (12 places in
+   `watch.rs`) and are not taken.
+
+   **GPU side, for Tuesday:** `scripts\gpu-profile.ps1 -Exe <...>` makes the two reports GPU work
+   is chosen from: a census of the shaders still kept at 64 lanes on a 32-lane card and why, and a
+   diagnostics run with every list timed on the card (`VICTORY_GPU_TIMING=1`) plus a timeline.
+   Results go to `baseline\gpu-<time>\`.
+
+   The launchers now run `cargo build` at every start (nothing to do: seconds), so a pulled change
+   is never played with the old build; `-NoBuild` skips it.
+
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,
    decides what comes first.

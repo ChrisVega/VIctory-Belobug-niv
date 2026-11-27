@@ -43,6 +43,7 @@ param(
     [ValidateRange(1, 1000)][int]$Fps = 1000,
     [switch]$PrepareOnly,
     [switch]$NoPrepare,
+    [switch]$NoBuild,
     [hashtable]$More = @{}
 )
 $repo = Split-Path $PSScriptRoot -Parent
@@ -135,15 +136,19 @@ $settings.VICTORY_MENU_PLAY = $MyInvocation.MyCommand.Path
 $settings.VICTORY_MENU_ARGS = "-Exe '$($Exe -replace "'", "''")' -Build $Build$(if ($NoFrameGenReady) { ' -NoFrameGenReady' })"
 
 $victory = Join-Path $repo "target\$Build\victory.exe"
-if (-not (Test-Path $victory)) {
-    # Not built yet: built here, once.
-    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Write-Host "No $victory, and no cargo to build it with: install Rust (README), then start this again."; return }
-    Write-Host 'Building the layer (a few minutes the first time) ...'
-    Push-Location $repo
+# Built at every start: cargo does nothing when the sources did not change (seconds), and a pulled change
+# is never run with the old build. -NoBuild: the build there is, as it is.
+if (-not $NoBuild -or -not (Test-Path $victory)) {
+    if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+        if (Test-Path $victory) { Write-Host 'No cargo: the build there is used as it is.' }
+        else { Write-Host "No $victory, and no cargo to build it with: install Rust (README), then start this again."; return }
+    }
+    Write-Host 'Building the layer if its sources changed (a few minutes the first time) ...'
+    if (Get-Command cargo -ErrorAction SilentlyContinue) { Push-Location $repo
     try {
         if ($Build -eq 'diag') { cargo build --locked --profile diag -p victory --features diagnostics }
         else { cargo build --release --locked -p victory }
-    } finally { Pop-Location }
+    } finally { Pop-Location } }
     if (-not (Test-Path $victory)) { Write-Host "The build did not make $victory."; return }
 }
 if (-not (Test-Path -LiteralPath $Exe)) { Write-Host "No $Exe."; return }
