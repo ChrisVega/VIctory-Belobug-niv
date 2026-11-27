@@ -98,8 +98,8 @@ if (-not $CensusOnly) {
         Where-Object LastWriteTime -ge $before | Sort-Object LastWriteTime | Select-Object -Last 1
     if ($log) {
         Copy-Item $log.FullName (Join-Path $out 'run.log')
-        Select-String -Path $log.FullName -Pattern "the card's time by|ms/frame \(|host wave lanes|host view heaps hold|renderer port 2:|the title asks for processors" |
-            Select-Object -Last 40 | ForEach-Object { $_.Line } | Set-Content (Join-Path $out 'run-summary.txt')
+        Select-String -Path $log.FullName -Pattern "the card's time by|ms/frame \(|host wave lanes|host view heaps hold|renderer port 2:|the title asks for processors|memory: |memory, what holds it|left out" |
+            Select-Object -Last 60 | ForEach-Object { $_.Line } | Set-Content (Join-Path $out 'run-summary.txt')
         Get-Content (Join-Path $out 'run-summary.txt') | Select-Object -Last 12 | Write-Host
     } else {
         Write-Host "No new log in $logs."
