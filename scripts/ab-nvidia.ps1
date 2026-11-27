@@ -64,6 +64,8 @@ if ($Hardware) {
         # The submitting thread on a core of its own; the title's threads and ours on the other five.
         'lanecore'    = @{ VICTORY_LANE_CORE = '1' }
         'lanecore-thin4' = @{ VICTORY_LANE_CORE = '1'; VICTORY_THIN_THREADS = '4' }
+        # What the game asks for processors (masks made for the console's eight cores) not passed on.
+        'noaffinity'  = @{ VICTORY_TITLE_AFFINITY = '0' }
         # Windows the CPU fills straight into card memory over Resizable BAR (0 by default): needs BAR on
         # in the BIOS and a driver that offers it (the log says 'card memory the CPU maps supported=true').
         'bar512'      = @{ VICTORY_WINDOWS_BAR_MB = '512' }
@@ -125,6 +127,11 @@ function Show-Table {
     $table | Format-Table -AutoSize | Out-String | Tee-Object (Join-Path $out 'summary.txt')
     $cbv = Select-String -Path (Join-Path $out 'cbvplace.log') -Pattern 'table constant buffers in place' -ErrorAction SilentlyContinue | Select-Object -Last 1
     if ($cbv) { "Constant buffers in place: $($cbv.Line)" | Tee-Object -Append (Join-Path $out 'summary.txt') }
+    $asks = @(Select-String -Path (Join-Path $out 'base.log') -Pattern 'the title asks for processors' -ErrorAction SilentlyContinue)
+    if ($asks.Count) {
+        "The game's askings for processors (base run): $($asks.Count) different ones; the first:" | Tee-Object -Append (Join-Path $out 'summary.txt')
+        $asks | Select-Object -First 12 | ForEach-Object { '  ' + ($_.Line -replace '^.*the title asks for processors: ', '') } | Tee-Object -Append (Join-Path $out 'summary.txt')
+    }
     $ports = Select-String -Path (Join-Path $out '*.log') -Pattern 'renderer port 2: \d+ of \d+' -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if ($ports) { "Port 2 patch sites: $($ports.Line)" | Tee-Object -Append (Join-Path $out 'summary.txt') }

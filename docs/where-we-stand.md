@@ -131,6 +131,14 @@ has more room.
    counted build writes its counts every 30 s (`--cfg victory_pgo`), as the title may never exit
    cleanly.
 
+   **The game's own core pinning (new, `VICTORY_TITLE_AFFINITY`):** the title's calls that ask for
+   processors (`SetThreadAffinityMask`, `SetThreadIdealProcessor(Ex)`, `SetThreadGroupAffinity`,
+   `SetProcessAffinityMask`) went to Windows as they are, with masks made for the console's eight
+   cores. They are now logged, each different one once (`the title asks for processors: ...`), and
+   `VICTORY_TITLE_AFFINITY=0` (F1 "GAME'S CORE PINNING: IGNORED", `ab-nvidia.ps1 -Hardware` run
+   `noaffinity`) answers them as done without asking Windows. Whether the title pins at all is not
+   known yet: the first log says.
+
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,
    decides what comes first.

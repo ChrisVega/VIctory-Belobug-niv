@@ -102,6 +102,8 @@ const ITEMS: &[Item] = &[
     Item { var: "VICTORY_ROOT_CBV_RAW", label: "ROOT CONSTANTS AS RAW", values: UNSET_ON, live: false },
     // crate::cores: the submitting thread on a core of its own (others get the rest).
     Item { var: "VICTORY_LANE_CORE", label: "SUBMIT THREAD OWN CORE", values: UNSET_ON, live: false },
+    // victory-hle kernel: the game's own askings for processors (made for the console's eight cores).
+    Item { var: "VICTORY_TITLE_AFFINITY", label: "GAME'S CORE PINNING", values: &[("", "AS THE GAME ASKS"), ("0", "IGNORED")], live: false },
     // crate::cbv_place::share_on: a list copies the same constant buffer once.
     Item { var: "VICTORY_CBV_SHARE", label: "SHARE CONSTANT COPIES", values: UNSET_ON, live: false },
     // shadow::unwatched_diff: unwatched memory compared with its copy; only what differs stored and sent.

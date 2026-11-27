@@ -434,6 +434,163 @@ pub extern "system" fn SetThreadPriority(thread: *mut c_void, priority: i32) -> 
     unsafe { windows_sys::Win32::System::Threading::SetThreadPriority(thread, priority) }
 }
 
+/// What the title's askings for processors do (`VICTORY_TITLE_AFFINITY`):
+/// not set or `1`, they go to the host as they are, as before; `0`, they are
+/// answered as done and nothing is asked of the host, so the host's scheduler
+/// places the title's threads.
+///
+/// The title was written for the console's processor: eight cores alike, two
+/// threads each, and its own numbering of them. A mask or an ideal processor
+/// it asks for names the PC's processors by the same numbers: on a processor
+/// of six cores (twelve logical ones, two neighbours a core) a mask of "the
+/// first four" is two cores, and a mask with a processor the PC has not is
+/// refused whole. Either way the title's threads end up placed as nobody
+/// meant. Every different asking is logged once ([`affinity_asked`]), so a
+/// run says what the title asks for; whether ignoring it is faster is for a
+/// run to say too.
+fn title_affinity_ignored() -> bool {
+    static IGNORED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *IGNORED.get_or_init(|| std::env::var_os("VICTORY_TITLE_AFFINITY").is_some_and(|v| v == "0"))
+}
+
+/// Logs an asking of the title's for processors, each different one once
+/// (at most 256), with what was answered.
+fn affinity_asked(what: &'static str, value: u64, answer: u64) {
+    static SEEN: std::sync::Mutex<Vec<(&'static str, u64, u64)>> = std::sync::Mutex::new(Vec::new());
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if seen.len() >= 256 || seen.contains(&(what, value, answer)) {
+        return;
+    }
+    seen.push((what, value, answer));
+    // SAFETY: the calling thread's own number.
+    let thread = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    tracing::info!(
+        "the title asks for processors: {what} {value:#x} -> {answer:#x} (asked by thread {thread}; {})",
+        if title_affinity_ignored() { "VICTORY_TITLE_AFFINITY=0: answered as done, not asked of the host" } else { "passed to the host" }
+    );
+}
+
+/// The process's own affinity mask (every processor of its group, unless
+/// someone narrowed it), for the answers of ignored askings.
+fn process_mask() -> usize {
+    let (mut process, mut system) = (0usize, 0usize);
+    // SAFETY: our own process; both masks are written.
+    let ok = unsafe {
+        windows_sys::Win32::System::Threading::GetProcessAffinityMask(
+            windows_sys::Win32::System::Threading::GetCurrentProcess(),
+            &mut process,
+            &mut system,
+        )
+    };
+    if ok != 0 && process != 0 { process } else { usize::MAX }
+}
+
+/// [`title_affinity_ignored`]. Returns the thread's mask before (0: failed).
+pub extern "system" fn SetThreadAffinityMask(thread: *mut c_void, mask: usize) -> usize {
+    let before = if title_affinity_ignored() {
+        process_mask()
+    } else {
+        // SAFETY: the title passes a thread handle.
+        unsafe { windows_sys::Win32::System::Threading::SetThreadAffinityMask(thread, mask) }
+    };
+    affinity_asked("SetThreadAffinityMask", mask as u64, before as u64);
+    before
+}
+
+/// [`title_affinity_ignored`]. Returns the ideal processor before (-1: failed).
+pub extern "system" fn SetThreadIdealProcessor(thread: *mut c_void, ideal: u32) -> u32 {
+    let before = if title_affinity_ignored() {
+        0
+    } else {
+        // SAFETY: the title passes a thread handle.
+        unsafe { windows_sys::Win32::System::Threading::SetThreadIdealProcessor(thread, ideal) }
+    };
+    affinity_asked("SetThreadIdealProcessor", u64::from(ideal), u64::from(before));
+    before
+}
+
+/// [`title_affinity_ignored`].
+pub extern "system" fn SetProcessAffinityMask(process: *mut c_void, mask: usize) -> i32 {
+    let done = if title_affinity_ignored() {
+        1
+    } else {
+        // SAFETY: the title passes a process handle.
+        unsafe { windows_sys::Win32::System::Threading::SetProcessAffinityMask(process, mask) }
+    };
+    affinity_asked("SetProcessAffinityMask", mask as u64, done as u64);
+    done
+}
+
+/// `PROCESSOR_NUMBER`.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ProcessorNumber {
+    group: u16,
+    number: u8,
+    reserved: u8,
+}
+
+/// `GROUP_AFFINITY`.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct GroupAffinity {
+    mask: usize,
+    group: u16,
+    reserved: [u16; 3],
+}
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    #[link_name = "SetThreadIdealProcessorEx"]
+    fn host_set_thread_ideal_processor_ex(thread: *mut c_void, ideal: *const ProcessorNumber, before: *mut ProcessorNumber) -> i32;
+    #[link_name = "SetThreadGroupAffinity"]
+    fn host_set_thread_group_affinity(thread: *mut c_void, affinity: *const GroupAffinity, before: *mut GroupAffinity) -> i32;
+}
+
+/// [`title_affinity_ignored`].
+pub extern "system" fn SetThreadIdealProcessorEx(
+    thread: *mut c_void,
+    ideal: *const ProcessorNumber,
+    before: *mut ProcessorNumber,
+) -> i32 {
+    // SAFETY: the title's own structure, if it gives one.
+    let asked = unsafe { ideal.as_ref() }.copied().unwrap_or_default();
+    let done = if title_affinity_ignored() {
+        // SAFETY: the title's own structure to write to, if it gives one.
+        if let Some(before) = unsafe { before.as_mut() } {
+            *before = ProcessorNumber::default();
+        }
+        1
+    } else {
+        // SAFETY: the title's own arguments, to the host function of the same name.
+        unsafe { host_set_thread_ideal_processor_ex(thread, ideal, before) }
+    };
+    affinity_asked("SetThreadIdealProcessorEx", u64::from(asked.group) << 8 | u64::from(asked.number), done as u64);
+    done
+}
+
+/// [`title_affinity_ignored`].
+pub extern "system" fn SetThreadGroupAffinity(
+    thread: *mut c_void,
+    affinity: *const GroupAffinity,
+    before: *mut GroupAffinity,
+) -> i32 {
+    // SAFETY: the title's own structure, if it gives one.
+    let asked = unsafe { affinity.as_ref() }.copied().unwrap_or_default();
+    let done = if title_affinity_ignored() {
+        // SAFETY: the title's own structure to write to, if it gives one.
+        if let Some(before) = unsafe { before.as_mut() } {
+            *before = GroupAffinity { mask: process_mask(), ..Default::default() };
+        }
+        1
+    } else {
+        // SAFETY: the title's own arguments, to the host function of the same name.
+        unsafe { host_set_thread_group_affinity(thread, affinity, before) }
+    };
+    affinity_asked("SetThreadGroupAffinity", asked.mask as u64, done as u64);
+    done
+}
+
 pub(crate) fn module() -> HleModule {
     HleModule {
         name: "kernel",
@@ -442,6 +599,7 @@ pub(crate) fn module() -> HleModule {
             "kernelbase.dll",
             "api-ms-win-core-libraryloader-*",
             "api-ms-win-core-processthreads-*",
+            "api-ms-win-core-processtopology-*",
             "api-ms-win-core-debug-*",
             "api-ms-win-core-errorhandling-*",
             "api-ms-win-crt-runtime-*",
@@ -469,6 +627,11 @@ pub(crate) fn module() -> HleModule {
             hle_export!(TerminateProcess),
             hle_export!(SetUnhandledExceptionFilter),
             hle_export!(SetThreadPriority),
+            hle_export!(SetThreadAffinityMask),
+            hle_export!(SetThreadIdealProcessor),
+            hle_export!(SetThreadIdealProcessorEx),
+            hle_export!(SetThreadGroupAffinity),
+            hle_export!(SetProcessAffinityMask),
         ],
     }
 }
