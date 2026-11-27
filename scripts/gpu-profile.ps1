@@ -20,7 +20,9 @@ param(
     [switch]$TimingOnly,
     [hashtable]$More = @{}
 )
-$ErrorActionPreference = 'Stop'
+# (Not 'Stop': Windows PowerShell 5.1 makes an error of every line a program writes to a redirected error
+# stream, which is where the layer logs.)
+$ErrorActionPreference = 'Continue'
 $repo = Split-Path $PSScriptRoot -Parent
 if (-not (Test-Path $Exe)) { Write-Host "No $Exe."; exit 1 }
 $Exe = (Resolve-Path $Exe).Path
@@ -29,9 +31,9 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Write-Host "Writing to $out"
 
 # The PC.
-$gpu = Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion
-$cpu = Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors
-$ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB, 1)
+$gpu = Get-CimInstance Win32_VideoController | Select-Object -Property @('Name', 'DriverVersion')
+$cpu = Get-CimInstance Win32_Processor | Select-Object -Property @('Name', 'NumberOfCores', 'NumberOfLogicalProcessors')
+$ram = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1073741824, 1)
 @(
     "commit: $(git -C $repo rev-parse --short HEAD 2>$null)$(if (git -C $repo status --porcelain 2>$null) { ' (local changes)' })"
     "ram GB: $ram"
@@ -53,7 +55,8 @@ if (-not $TimingOnly) {
         & $victory translate (Split-Path $Exe -Parent) --list 1> (Join-Path $out 'census-list.txt') 2> (Join-Path $out 'census-why.txt')
     } finally {
         Pop-Location
-        Remove-Item Env:VICTORY_HOST_WAVE, Env:VICTORY_WAVE_WHY -ErrorAction SilentlyContinue
+        Remove-Item Env:VICTORY_HOST_WAVE -ErrorAction SilentlyContinue
+        Remove-Item Env:VICTORY_WAVE_WHY -ErrorAction SilentlyContinue
     }
     $why = @(Get-Content (Join-Path $out 'census-why.txt') | Where-Object { $_ -match 'WAVE64-' })
     $summary = @("Programs kept at 64 lanes (WAVE64-WHY), by reason:")

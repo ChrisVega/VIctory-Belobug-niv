@@ -157,9 +157,10 @@ if (-not $NoBuild -or -not (Test-Path $victory)) {
     try {
         if ($Build -eq 'diag') { cargo build --locked --profile diag -p victory --features diagnostics }
         elseif ($Build -eq 'pgo') {
-            # RUSTFLAGS replaces .cargo/config.toml's flags: the processor's own target is given again.
-            $env:RUSTFLAGS = "-C target-cpu=native -C profile-use=$pgoData -C llvm-args=-pgo-warn-mismatch=false"
-            try { cargo build --locked --profile pgo -p victory } finally { Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue }
+            # These replace .cargo/config.toml's flags: the processor's own target is given again. (Encoded, so
+            # that a folder with a space in its name stays one word; the same flags as scripts\pgo.ps1 gave.)
+            $env:CARGO_ENCODED_RUSTFLAGS = @('-C', 'target-cpu=native', '-C', "profile-use=$pgoData", '-C', 'llvm-args=-pgo-warn-mismatch=false') -join [char]0x1f
+            try { cargo build --locked --profile pgo -p victory } finally { Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue }
         }
         else { cargo build --release --locked -p victory }
     } finally { Pop-Location } }

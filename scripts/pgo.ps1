@@ -8,7 +8,7 @@
 #   then play it:  .\scripts\play-nvidia.ps1 -Exe ... -Build pgo
 #
 # The session with counters runs slower than usual (that is the counters). Play it like a normal
-# session for about 10 minutes: load a save, walk and drive through busy streets, open the map and
+# session (after at least one ordinary session, so its shaders are translated) for about 10 minutes: load a save, walk and drive through busy streets, open the map and
 # menus once, so the profile holds what a session does. Then quit the game.
 #
 # After the code changes (a git pull), run this again: an old profile still works for what did not
@@ -19,7 +19,10 @@ param(
     [switch]$SkipPlay,
     [hashtable]$More = @{}
 )
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'   # (see ab-nvidia.ps1)
+# Flags for rustc, given so that a folder with a space in its name stays one word (cargo splits
+# CARGO_ENCODED_RUSTFLAGS at this character only).
+function Set-RustFlags([string[]]$flags) { $env:CARGO_ENCODED_RUSTFLAGS = $flags -join [char]0x1f }
 $repo = Split-Path $PSScriptRoot -Parent
 $data = Join-Path $repo 'target\pgo-data'
 $merged = Join-Path $data 'merged.profdata'
@@ -38,16 +41,18 @@ try {
         Write-Host 'Building the layer with counters (a full build, several minutes)...'
         # RUSTFLAGS replaces .cargo/config.toml's flags: the processor's own target is given again.
         # victory_pgo: the counts are written out every 30 s too (apps/victory/src/main.rs).
-        $env:RUSTFLAGS = "-C target-cpu=native --cfg victory_pgo -C profile-generate=$data"
+        Set-RustFlags @('-C', 'target-cpu=native', '--cfg', 'victory_pgo', '-C', "profile-generate=$data")
         try {
             cargo build --locked --profile pgo -p victory --target-dir (Join-Path $repo 'target\pgo-gen')
-        } finally { Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue }
+        } finally { Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue }
         $counted = Join-Path $repo 'target\pgo-gen\pgo\victory.exe'
         if (-not (Test-Path $counted)) { Write-Host "The build did not make $counted."; exit 1 }
 
         Write-Host ''
         Write-Host 'Starting the game with counters: play about 10 minutes (walk, drive, menus), then quit.'
-        & (Join-Path $PSScriptRoot 'play-foxhound.ps1') -Exe $Exe -VictoryExe $counted -More $More
+        # -NoPrepare: the shaders earlier sessions translated are found again; translating them all with
+        # the counted build would take several times as long.
+        & (Join-Path $PSScriptRoot 'play-foxhound.ps1') -Exe $Exe -VictoryExe $counted -NoPrepare -More $More
     }
 
     $raw = @(Get-ChildItem $data -Filter '*.profraw' -ErrorAction SilentlyContinue)
@@ -57,8 +62,9 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path $merged)) { Write-Host 'llvm-profdata merge failed.'; exit 1 }
 
     Write-Host 'Building the layer from the profile (a full build, several minutes)...'
-    $env:RUSTFLAGS = "-C target-cpu=native -C profile-use=$merged -C llvm-args=-pgo-warn-mismatch=false"
-    try { cargo build --locked --profile pgo -p victory } finally { Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue }
+    # (The launcher's -Build pgo gives the very same flags, so it does not build again.)
+    Set-RustFlags @('-C', 'target-cpu=native', '-C', "profile-use=$merged", '-C', 'llvm-args=-pgo-warn-mismatch=false')
+    try { cargo build --locked --profile pgo -p victory } finally { Remove-Item Env:CARGO_ENCODED_RUSTFLAGS -ErrorAction SilentlyContinue }
     $built = Join-Path $repo 'target\pgo\victory.exe'
     if (-not (Test-Path $built)) { Write-Host "The build did not make $built."; exit 1 }
 } finally { Pop-Location }

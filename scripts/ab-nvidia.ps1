@@ -10,22 +10,25 @@
 #
 # Each run starts the game through scripts\play-foxhound.ps1 (what play-nvidia.ps1 runs) with one set of switches. In each run:
 #   1. load the same save and walk to the same spot (a busy street is best);
-#   2. stand still there for about 60 seconds without touching anything;
+#   2. stand still there for about 90 seconds without touching anything;
 #   3. quit the game (from its menu, or close the window). The next run starts after a key press.
-# The table uses the frame-rate lines of the last 45 seconds before the game ended.
+# The layer writes a frame-rate line every 5 seconds; the table uses those of the last 60 seconds before
+# the game ended (-LastSeconds).
 #
 # What victory-settings.txt (the F1 menu's saved choices) holds would go over these switches, so it is
 # moved aside for the runs and put back at the end.
 param(
     [string]$Exe,
     [string[]]$Only,
-    [int]$LastSeconds = 45,
+    [int]$LastSeconds = 60,
     [switch]$Summary,
     [switch]$Hardware,
     [switch]$Pgo,
     [hashtable]$More = @{}
 )
-$ErrorActionPreference = 'Stop'
+# (Not 'Stop': Windows PowerShell 5.1 turns every line a program writes to its error stream, where the
+# layer logs, into an error when that stream is redirected, as the launcher does.)
+$ErrorActionPreference = 'Continue'
 $repo = Split-Path $PSScriptRoot -Parent
 $out = Join-Path $repo 'baseline\ab'
 New-Item -ItemType Directory -Force $out | Out-Null
@@ -44,6 +47,9 @@ $runs = [ordered]@{
     'rootraw'     = @{ VICTORY_ROOT_CBV_RAW = '1' }
     'cbvshare'    = @{ VICTORY_CBV_SHARE = '1' }
     'unwatched'   = @{ VICTORY_UNWATCHED_DIFF = '1' }
+    # Not this fork's: the other launcher here (play-gta6-framegen.ps1) sets it, play-foxhound.ps1 does not.
+    # A small copy at its place in a list no longer holds a whole submission back (40-60 ms where it did).
+    'placedorder' = @{ VICTORY_PLACED_ORDER = '1' }
     'all'         = @{
         VICTORY_PORT_DESCRIPTORS = '1'; VICTORY_HEAP_SYNC_AT_SUBMIT = '1'; VICTORY_UNDER_FUSED = '1'
         VICTORY_JOIN_BARRIERS = '1'; VICTORY_UP_QUEUE = '1'; VICTORY_METER_THREAD = '1'
@@ -56,22 +62,20 @@ $runs = [ordered]@{
 if ($Hardware) {
     $runs = [ordered]@{
         'base'        = @{}
-        # Threads translating list calls (8 by default) and parts a submission is joined from (8): with
-        # 12 logical cores and the title's own threads, fewer may wait less for a core.
-        'thin6'       = @{ VICTORY_THIN_THREADS = '6' }
+        # Threads of ours: 8 translating list calls, 6 beside the submitting thread, 3 landing (for 12 logical
+        # processors). The other launcher here raises them from 16 logical processors on (12/8/6: heavy
+        # scenes +22-29 % on an 8-core processor); on 6 cores more may help or crowd, so both ways.
+        'pools-up'    = @{ VICTORY_THIN_THREADS = '12'; VICTORY_UNDER_THREADS = '8'; VICTORY_LAND_THREADS = '6' }
+        'pools-down'  = @{ VICTORY_THIN_THREADS = '6'; VICTORY_UNDER_THREADS = '4'; VICTORY_LAND_THREADS = '2' }
         'thin4'       = @{ VICTORY_THIN_THREADS = '4' }
-        'join4'       = @{ VICTORY_JOIN_PARTS = '4' }
         # The submitting thread on a core of its own; the title's threads and ours on the other five.
         'lanecore'    = @{ VICTORY_LANE_CORE = '1' }
-        'lanecore-thin4' = @{ VICTORY_LANE_CORE = '1'; VICTORY_THIN_THREADS = '4' }
         # What the game asks for processors (masks made for the console's eight cores) not passed on.
         'noaffinity'  = @{ VICTORY_TITLE_AFFINITY = '0' }
         # Windows the CPU fills straight into card memory over Resizable BAR (0 by default): needs BAR on
         # in the BIOS and a driver that offers it (the log says 'card memory the CPU maps supported=true').
-        'bar512'      = @{ VICTORY_WINDOWS_BAR_MB = '512' }
         'bar1024'     = @{ VICTORY_WINDOWS_BAR_MB = '1024' }
         # Card memory for copies of title buffers (2048 MB by default on a 16 GB card).
-        'cardbuf3072' = @{ VICTORY_CARD_BUFFERS_MB = '3072' }
         'cardbuf4096' = @{ VICTORY_CARD_BUFFERS_MB = '4096' }
     }
     $out = Join-Path $repo 'baseline\ab-hardware'
@@ -89,7 +93,10 @@ if ($Only) { foreach ($k in @($runs.Keys)) { if ($k -notin $Only) { $runs.Remove
 $meter = '([0-9.]+) fps, ([0-9.]+) ms/frame \(([0-9.]+) preparing'
 function Measure-Log([string]$file) {
     $rows = @()
-    foreach ($line in Get-Content $file) {
+    $colours = [regex]([string][char]27 + '\[[0-9;]*m')
+    foreach ($raw in Get-Content $file) {
+        # (The layer's lines to the window carry colour codes.)
+        $line = $colours.Replace($raw, '')
         if ($line -match $meter) {
             $stamp = $null
             if ($line -match '^(\S+)\s') { [void][datetime]::TryParse($Matches[1], [ref]$stamp) }
@@ -103,7 +110,8 @@ function Measure-Log([string]$file) {
         $end = ($stamped | Select-Object -Last 1).At
         $rows = @($stamped | Where-Object { ($end - $_.At).TotalSeconds -le $LastSeconds })
     } else {
-        $rows = @($rows | Select-Object -Last $LastSeconds)
+        # No times read: the lines come every 5 s.
+        $rows = @($rows | Select-Object -Last ([math]::Max(1, [int]($LastSeconds / 5))))
     }
     $ms = @($rows.Ms | Sort-Object)
     $cpu = @($rows.Cpu | Sort-Object)
@@ -150,7 +158,7 @@ try {
         foreach ($k in $runs[$name].Keys) { $switches[$k] = $runs[$name][$k] }
         Write-Host ''
         Write-Host "=== Run '$name': $(if ($runs[$name].Count) { ($runs[$name].Keys | ForEach-Object { "$_=$($runs[$name][$_])" }) -join ' ' } else { 'no extra switches' })"
-        Write-Host '    Load the save, go to the spot, stand still ~60 s, then quit the game.'
+        Write-Host '    Load the save, go to the spot, stand still ~90 s, then quit the game.'
         $before = Get-Date
         $build = if ($Pgo -and $name -eq 'pgo') { 'pgo' } else { 'release' }
         & (Join-Path $PSScriptRoot 'play-foxhound.ps1') -Exe $Exe -Build $build -More $switches

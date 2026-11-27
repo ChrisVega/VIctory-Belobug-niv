@@ -114,11 +114,22 @@ has more room.
    is never played with the old build; `-NoBuild` skips it.
 
    **For this PC (7600X, 4070 Ti SUPER 16 GB, 32 GB):** `scripts\ab-nvidia.ps1 -Exe <...> -Hardware`
-   tries thread counts for 6 cores / 12 threads (`VICTORY_THIN_THREADS` 6 and 4, default 8;
-   `VICTORY_JOIN_PARTS` 4, default 8), windows written into card memory over Resizable BAR
-   (`VICTORY_WINDOWS_BAR_MB` 512 and 1024, default 0; on another PC the card's lists took 26 ms
-   instead of 29 with it), and more card memory for title buffer copies (`VICTORY_CARD_BUFFERS_MB`
-   3072 and 4096, default 2048 on 16 GB), and the submitting thread on a core of its own (`VICTORY_LANE_CORE=1`, new here: after Belobug 11511b81, made to work on CPUs whose cores are all alike, as the 7600X; the other five cores get everything else). Results in `baseline\ab-hardware\`.
+   tries our thread pools both ways (`pools-up`: 12 listing / 8 beside the lane / 6 landing, the
+   profile the other launcher here uses from 16 logical processors on, +22-29 % in heavy scenes on
+   an 8-core processor; `pools-down`: 6/4/2; `thin4`), the submitting thread on a core of its own
+   (`VICTORY_LANE_CORE=1`, after Belobug 11511b81, made to work where all cores are alike), the
+   game's own core pinning ignored (`VICTORY_TITLE_AFFINITY=0`), windows written into card memory
+   over Resizable BAR (`VICTORY_WINDOWS_BAR_MB=1024`, default 0) and more card memory for title
+   buffer copies (`VICTORY_CARD_BUFFERS_MB=4096`, default 2048 on 16 GB). Results in
+   `baseline\ab-hardware\`. A measured comment in the code says why this matters: with every
+   processor busy, the threads a frame waits for stood "woken, not running yet" 4-11 ms of a frame
+   on an 8-core processor; this one has six.
+
+   The scripts were proofread against what the launcher does and checked with a PowerShell
+   grammar (tree-sitter): they no longer set `$ErrorActionPreference = 'Stop'` (Windows
+   PowerShell 5.1 would have ended the run at the layer's first log line), read the frame-rate
+   lines as they are (one every 5 s, with colour codes), and pass rustc flags so that a folder
+   with a space in its name works. They have still not been run.
 
    **Built for this PC's processor:** `.cargo/config.toml` builds Windows binaries with
    `-C target-cpu=native` (on the 7600X: Zen 4, AVX-512 included). The first build after this is a
