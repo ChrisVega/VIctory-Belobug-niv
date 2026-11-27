@@ -34,9 +34,12 @@ $runs = [ordered]@{
     'barriers'    = @{ VICTORY_JOIN_BARRIERS = '1' }
     'upqueue'     = @{ VICTORY_UP_QUEUE = '1' }
     'meter'       = @{ VICTORY_METER_THREAD = '1' }
+    'constants'   = @{ VICTORY_PORT_CONSTANTS = '1' }
+    'cbvplace'    = @{ VICTORY_PORT_CONSTANTS = '1'; VICTORY_CBV_IN_PLACE = '1' }
     'all'         = @{
         VICTORY_PORT_DESCRIPTORS = '1'; VICTORY_HEAP_SYNC_AT_SUBMIT = '1'; VICTORY_UNDER_FUSED = '1'
         VICTORY_JOIN_BARRIERS = '1'; VICTORY_UP_QUEUE = '1'; VICTORY_METER_THREAD = '1'
+        VICTORY_PORT_CONSTANTS = '1'; VICTORY_CBV_IN_PLACE = '1'
     }
 }
 if ($Only) { foreach ($k in @($runs.Keys)) { if ($k -notin $Only) { $runs.Remove($k) } } }
@@ -81,6 +84,8 @@ function Show-Table {
         [pscustomobject]@{ Run = $name; 'Median ms' = $m.MedianMs; 'p95 ms' = $m.P95Ms; 'Median fps' = $m.MedianFps; 'Preparing ms' = $m.CpuMs; Lines = $m.Lines }
     }
     $table | Format-Table -AutoSize | Out-String | Tee-Object (Join-Path $out 'summary.txt')
+    $cbv = Select-String -Path (Join-Path $out 'cbvplace.log') -Pattern 'table constant buffers in place' -ErrorAction SilentlyContinue | Select-Object -Last 1
+    if ($cbv) { "Constant buffers in place: $($cbv.Line)" | Tee-Object -Append (Join-Path $out 'summary.txt') }
     $ports = Select-String -Path (Join-Path $out '*.log') -Pattern 'renderer port 2: \d+ of \d+' -ErrorAction SilentlyContinue |
         Select-Object -First 1
     if ($ports) { "Port 2 patch sites: $($ports.Line)" | Tee-Object -Append (Join-Path $out 'summary.txt') }

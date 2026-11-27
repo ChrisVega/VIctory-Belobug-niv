@@ -58,6 +58,7 @@ has more room.
    | Port 1 `VICTORY_PORT_CONSTANTS` | in (from trustno1-coder), off by default | |
    | Port 2 `VICTORY_PORT_DESCRIPTORS` | **ported** (c4af2432, d9f92143, 72d61a87), off by default, F1 menu "DESCRIPTOR STORES MARKED" | the title's six descriptor stores marked instead of scanning ~600,000 slots a frame; patch sites byte-checked |
    | Port 5 `VICTORY_PORT_CBV` | not ported | reads constant buffers through raw twin slots, which need 2^22-view heaps; NVIDIA caps at ~1M, so the base turns twins off there. Needs an NVIDIA design. |
+   | Port 5 for NVIDIA `VICTORY_CBV_IN_PLACE` | **new here** (`crate::cbv_place`), off by default, F1 menu "CONSTANT BUFFERS IN PLACE"; needs `VICTORY_PORT_CONSTANTS=1` | no twins and no shader change: a table constant buffer in title memory in place whose address is on 256 bytes gets a view of the title's bytes, the rest are copied as before. Its log line says how many were which; the share on 256 bytes decides how much it saves. |
    | Port 6 `VICTORY_PORT_GUARD` | not ported | rebuilds the write-guard lock (`watch.rs`) a different way from this base's own fix (faults settle outside the lock, from myokex); 11 conflicting places in the subtlest concurrency code. Not merged blind. |
    | Port 7 heaps' half | in as `VICTORY_HEAP_SYNC_AT_SUBMIT` (trustno1-coder), off by default, F1 menu "HEAP RECORDS AT SUBMIT" | |
    | Port 7 journal half | not ported | 760 lines of the same `watch.rs` lock rework as port 6 |

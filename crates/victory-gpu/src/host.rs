@@ -9567,6 +9567,7 @@ impl Meter {
         submit_split_line(frames);
         fresh_open_line(frames);
         crate::heap_marks::line(frames);
+        crate::cbv_place::line(frames);
         #[cfg(feature = "diagnostics")]
         split_line(frames);
         {

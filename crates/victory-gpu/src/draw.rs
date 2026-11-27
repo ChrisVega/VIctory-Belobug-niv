@@ -4767,6 +4767,26 @@ impl State {
                 let used = group.entry(k);
                 match crate::descriptor::view(table + u64::from(k) * 32) {
                     Some(View::Constant(address, size)) => {
+                        // `VICTORY_CBV_IN_PLACE=1` (`crate::cbv_place`): one in
+                        // title memory in place on 256 bytes is shown where it
+                        // is, nothing copied.
+                        if crate::cbv_place::on() {
+                            let placed = match crate::shadow::find(address, u64::from(size)).filter(|s| s.in_place()) {
+                                Some(shadow) => {
+                                    let gpu = shadow.gpu(address);
+                                    let placed = crate::cbv_place::fits(gpu, shadow.left(address), size);
+                                    if placed == crate::cbv_place::Placed::InPlace {
+                                        host.constant_at(index, &shadow.buffer, gpu, size);
+                                    }
+                                    placed
+                                }
+                                None => crate::cbv_place::Placed::NotInPlace,
+                            };
+                            crate::cbv_place::count(placed, size);
+                            if placed == crate::cbv_place::Placed::InPlace {
+                                continue;
+                            }
+                        }
                         let Some((buffer, gpu, to)) = list.scratch_held(u64::from(size)) else {
                             host.make_null(index);
                             continue;
