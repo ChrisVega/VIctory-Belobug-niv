@@ -5620,6 +5620,49 @@ fn loose(address: u64, end: u64, unsized_ask: bool, any: bool) -> Option<Arc<Sha
 #[allow(clippy::type_complexity)]
 static EXACT: Mutex<(u64, BTreeMap<(u64, u64), (Arc<Shadow>, u64)>)> = Mutex::new((0, BTreeMap::new()));
 
+/// Askings for [`exact`] copies that found none since the idle ones were
+/// last looked for: the look is over the whole map, so it is done once per
+/// so many of them, not at every one (`VICTORY_EXACT_EVERY=1`: every one, as
+/// before).
+static EXACT_MISSES: AtomicU64 = AtomicU64::new(0);
+
+/// Buffers of [`exact`] copies let go that nothing holds any more (no list,
+/// no slot, no submission in flight: the copy was their only reference), by
+/// their size, to be the next copies of that size instead of new buffers.
+/// The title moves such views along rings every frame: about 500 copies a
+/// frame were made anew, each a committed resource made and mapped under
+/// [`EXACT`]'s lock, on which the threads that translate lists waited.
+/// `VICTORY_EXACT_REUSE=0`: every copy gets a new buffer, as before.
+static EXACT_FREE: Mutex<Vec<(u64, ExactBuffer)>> = Mutex::new(Vec::new());
+
+/// The most buffers [`EXACT_FREE`] keeps.
+const EXACT_FREE_MOST: usize = 4096;
+
+/// A buffer of a copy let go, and where it is mapped.
+struct ExactBuffer {
+    buffer: ID3D12Resource,
+    data: *mut u8,
+    gpu: u64,
+}
+
+// SAFETY: the mapping stays valid as long as the buffer (mapped once, never
+// unmapped), and nothing reads or writes it while it waits here.
+unsafe impl Send for ExactBuffer {}
+
+fn exact_every() -> u64 {
+    static EVERY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    u64::from(*EVERY.get_or_init(|| std::env::var_os("VICTORY_EXACT_EVERY").is_some_and(|v| v == "1")))
+}
+
+fn exact_reuse() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("VICTORY_EXACT_REUSE").is_none_or(|v| v != "0"))
+}
+
+/// Since the last frame line: [`exact`] buffers reused, and looks for idle
+/// copies.
+static EXACT_REUSED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
 /// Since the last frame line: askings for such copies, and copies made.
 static EXACT_STATS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
 
@@ -5650,30 +5693,98 @@ pub(crate) fn exact(address: u64, len: u64) -> Option<Arc<Shadow>> {
         return None;
     }
     EXACT_STATS[0].fetch_add(1, Ordering::Relaxed);
+    let size = len.next_multiple_of(256);
+    let reuse = exact_reuse();
+    let mut freed: Vec<(u64, ExactBuffer)> = Vec::new();
+    {
+        let mut guard = EXACT.lock().unwrap_or_else(|e| e.into_inner());
+        let (tick, map) = &mut *guard;
+        *tick += 1;
+        let now = *tick;
+        if let Some((shadow, used)) = map.get_mut(&(address, len)) {
+            *used = now;
+            shadow.used.store(crate::host::moment(), Ordering::Relaxed);
+            return Some(shadow.clone());
+        }
+        // The idle ones are looked for once per so many askings that found
+        // none (an eighth of the map's copies, at least 32): the look is over
+        // every copy, under this lock.
+        let misses = EXACT_MISSES.fetch_add(1, Ordering::Relaxed) + 1;
+        let due = exact_every() == 1 || misses >= (map.len() as u64 / 8).max(32);
+        if map.len() >= MANY && due {
+            EXACT_MISSES.store(0, Ordering::Relaxed);
+            EXACT_REUSED[1].fetch_add(1, Ordering::Relaxed);
+            // Held by the map alone (no list), its buffer by the copy alone
+            // (no slot shows it), and not asked for lately.
+            map.retain(|&(_, bytes), (shadow, used)| {
+                let held = Arc::strong_count(shadow) > 1 || crate::host::references(&shadow.buffer) > 1;
+                let keep = held || *used + LATELY > now;
+                if !keep && reuse {
+                    // Nothing holds its buffer but this copy: no submission
+                    // reads it, and it is mapped for as long as it lives.
+                    freed.push((
+                        bytes.next_multiple_of(256),
+                        ExactBuffer { buffer: shadow.buffer.clone(), data: shadow.data, gpu: shadow.gpu },
+                    ));
+                }
+                keep
+            });
+        }
+    }
+    // Outside the lock: the copies let go are dropped (above, with the map's
+    // entries), their buffers kept for copies to come.
+    let mut pool = EXACT_FREE.lock().unwrap_or_else(|e| e.into_inner());
+    for f in freed {
+        if pool.len() < EXACT_FREE_MOST {
+            pool.push(f);
+        }
+    }
+    let spare = if reuse {
+        pool.iter().rposition(|(s, _)| *s == size).map(|i| pool.swap_remove(i).1)
+    } else {
+        None
+    };
+    drop(pool);
+    let (buffer, data, gpu) = match spare {
+        Some(b) => {
+            EXACT_REUSED[0].fetch_add(1, Ordering::Relaxed);
+            // Past the view's bytes, zeros as in a new buffer (the view's own
+            // bytes are copied from title memory at the first refresh: every
+            // page of a new copy is not copied yet).
+            // SAFETY: the buffer's mapping holds `size` bytes, used by none.
+            unsafe { std::ptr::write_bytes(b.data.add(len as usize), 0, (size - len) as usize) };
+            (b.buffer, b.data, b.gpu)
+        }
+        None => {
+            // Made outside the lock: the other threads go on meanwhile.
+            let (buffer, data) = host()?.shared_buffer(size)?;
+            crate::host::name(&buffer, || format!("title view {address:#x}+{len:#x}"));
+            // SAFETY: a live buffer.
+            let gpu = unsafe { buffer.GetGPUVirtualAddress() };
+            EXACT_STATS[1].fetch_add(1, Ordering::Relaxed);
+            OWN_MADE.fetch_add(1, Ordering::Relaxed);
+            (buffer, data, gpu)
+        }
+    };
     let mut guard = EXACT.lock().unwrap_or_else(|e| e.into_inner());
     let (tick, map) = &mut *guard;
-    *tick += 1;
     let now = *tick;
+    // Another thread made this one meanwhile: theirs, and the buffer back.
     if let Some((shadow, used)) = map.get_mut(&(address, len)) {
         *used = now;
         shadow.used.store(crate::host::moment(), Ordering::Relaxed);
-        return Some(shadow.clone());
+        let shadow = shadow.clone();
+        drop(guard);
+        if reuse {
+            let mut pool = EXACT_FREE.lock().unwrap_or_else(|e| e.into_inner());
+            if pool.len() < EXACT_FREE_MOST {
+                pool.push((size, ExactBuffer { buffer, data, gpu }));
+            }
+        }
+        return Some(shadow);
     }
-    if map.len() >= MANY {
-        // Held by the map alone (no list), its buffer by the copy alone (no
-        // slot shows it), and not asked for lately.
-        map.retain(|_, (shadow, used)| {
-            Arc::strong_count(shadow) > 1 || crate::host::references(&shadow.buffer) > 1 || *used + LATELY > now
-        });
-    }
-    let (buffer, data) = host()?.shared_buffer(len.next_multiple_of(256))?;
-    crate::host::name(&buffer, || format!("title view {address:#x}+{len:#x}"));
-    // SAFETY: a live buffer.
-    let gpu = unsafe { buffer.GetGPUVirtualAddress() };
     let shadow = Arc::new(Shadow::new(buffer, data, gpu, address, len));
     map.insert((address, len), (shadow.clone(), now));
-    EXACT_STATS[1].fetch_add(1, Ordering::Relaxed);
-    OWN_MADE.fetch_add(1, Ordering::Relaxed);
     Some(shadow)
 }
 
@@ -5689,11 +5800,16 @@ pub(crate) fn exact_line(frames: f64) {
         return;
     }
     let kept = EXACT.lock().unwrap_or_else(|e| e.into_inner()).1.len();
+    let [reused, looks] = [0, 1].map(|i| EXACT_REUSED[i].swap(0, Ordering::Relaxed));
+    let spare = EXACT_FREE.lock().unwrap_or_else(|e| e.into_inner()).len();
     tracing::info!(
         "buffer views off their copy's elements (they were refused and read zeros; VICTORY_VIEW_BYTES=0 refuses them again): \
-         {:.1} asked for per frame, {:.1} copies of their own bytes made per frame, {kept} kept",
+         {:.1} asked for per frame, {:.1} copies of their own bytes made per frame, {kept} kept; \
+         {:.1} buffers reused per frame (VICTORY_EXACT_REUSE), {spare} spare, {:.1} looks for idle copies per frame",
         asked as f64 / frames,
-        made as f64 / frames
+        made as f64 / frames,
+        reused as f64 / frames,
+        looks as f64 / frames
     );
 }
 
