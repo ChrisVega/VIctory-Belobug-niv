@@ -111,7 +111,7 @@ has more room.
    `VICTORY_JOIN_PARTS` 4, default 8), windows written into card memory over Resizable BAR
    (`VICTORY_WINDOWS_BAR_MB` 512 and 1024, default 0; on another PC the card's lists took 26 ms
    instead of 29 with it), and more card memory for title buffer copies (`VICTORY_CARD_BUFFERS_MB`
-   3072 and 4096, default 2048 on 16 GB). Results in `baseline\ab-hardware\`.
+   3072 and 4096, default 2048 on 16 GB), and the submitting thread on a core of its own (`VICTORY_LANE_CORE=1`, new here: after Belobug 11511b81, made to work on CPUs whose cores are all alike, as the 7600X; the other five cores get everything else). Results in `baseline\ab-hardware\`.
 
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,

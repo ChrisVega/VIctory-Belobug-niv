@@ -100,6 +100,8 @@ const ITEMS: &[Item] = &[
     Item { var: "VICTORY_CBV_IN_PLACE", label: "CONSTANT BUFFERS IN PLACE", values: UNSET_ON, live: false },
     // Port 5's root half: root constant buffers read raw, no 64 KiB copy off 256 bytes (shaders translated again).
     Item { var: "VICTORY_ROOT_CBV_RAW", label: "ROOT CONSTANTS AS RAW", values: UNSET_ON, live: false },
+    // crate::cores: the submitting thread on a core of its own (others get the rest).
+    Item { var: "VICTORY_LANE_CORE", label: "SUBMIT THREAD OWN CORE", values: UNSET_ON, live: false },
 ];
 /// The lines after the settings.
 const ACTIONS: [&str; 4] = ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];

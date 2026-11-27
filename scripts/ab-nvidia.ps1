@@ -56,6 +56,9 @@ if ($Hardware) {
         'thin6'       = @{ VICTORY_THIN_THREADS = '6' }
         'thin4'       = @{ VICTORY_THIN_THREADS = '4' }
         'join4'       = @{ VICTORY_JOIN_PARTS = '4' }
+        # The submitting thread on a core of its own; the title's threads and ours on the other five.
+        'lanecore'    = @{ VICTORY_LANE_CORE = '1' }
+        'lanecore-thin4' = @{ VICTORY_LANE_CORE = '1'; VICTORY_THIN_THREADS = '4' }
         # Windows the CPU fills straight into card memory over Resizable BAR (0 by default): needs BAR on
         # in the BIOS and a driver that offers it (the log says 'card memory the CPU maps supported=true').
         'bar512'      = @{ VICTORY_WINDOWS_BAR_MB = '512' }
