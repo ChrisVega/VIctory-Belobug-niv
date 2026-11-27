@@ -1,4 +1,4 @@
-> **This fork (ChrisVega/VIctory-Belobug-niv, branch `nvidia`)** combines foxhound, trustno1-coder/VIctory-NVIDIA and part of Elsupremo20/VIctory-NVIDIA for an RTX 4070 Ti SUPER 16 GB + Ryzen 5 7600X + 32 GB PC. What it holds, what is checked and what comes next: [docs/where-we-stand.md](docs/where-we-stand.md). Clone this repository's `nvidia` branch in place of the URLs below; build from source.
+> **This fork (ChrisVega/VIctory-Belobug-niv, branch `nvidia`)** combines foxhound, trustno1-coder/VIctory-NVIDIA and part of Elsupremo20/VIctory-NVIDIA for an RTX 4070 Ti SUPER 16 GB + Ryzen 5 7600X + 32 GB PC. What it holds, what is checked and what comes next: [docs/where-we-stand.md](docs/where-we-stand.md). The first session, step by step: [docs/first-session.md](docs/first-session.md). Clone this repository's `nvidia` branch in place of the URLs below; build from source.
 
 # VIctory on NVIDIA
 
