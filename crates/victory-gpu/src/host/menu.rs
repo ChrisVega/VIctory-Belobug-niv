@@ -85,6 +85,10 @@ const ITEMS: &[Item] = &[
     Item { var: "VICTORY_INDIRECT_BATCH", label: "INDIRECT BATCH", values: STAGES, live: false },
     Item { var: "VICTORY_CARD_BUFFERS_MIN_KB", label: "CARD COMPARES FROM (KB)", values: &[("64", "64"), ("1024", "1024")], live: false },
     Item { var: "VICTORY_PORT_CONSTANTS", label: "CONSTANTS HEAP IN PLACE", values: UNSET_ON, live: false },
+    // Renderer port 2 (Belobug c4af2432): CPU time of the submitting thread.
+    Item { var: "VICTORY_PORT_DESCRIPTORS", label: "DESCRIPTOR STORES MARKED", values: UNSET_ON, live: false },
+    // Renderer port 7's heaps' half (crate::heap_marks).
+    Item { var: "VICTORY_HEAP_SYNC_AT_SUBMIT", label: "HEAP RECORDS AT SUBMIT", values: UNSET_ON, live: false },
 ];
 /// The lines after the settings.
 const ACTIONS: [&str; 4] = ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];
