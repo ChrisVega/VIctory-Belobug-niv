@@ -65,10 +65,30 @@ has more room.
    A full merge of Belobug (146 commits) was tried: ~230 conflicts in the GPU core where
    foxhound and trustno1-coder rebuilt descriptor handling for NVIDIA. Not done.
 
-   **To try at home:** play once as is, then with F1 → DESCRIPTOR STORES MARKED on, then
-   also HEAP RECORDS AT SUBMIT on; compare the F3 panel's frame time in the same spot.
-   The log says `renderer port 2: N of 6 descriptor record stores of the title patched`;
-   fewer than 6 means the game build's bytes differ there and those sites were left alone.
+   Smaller Belobug CPU commits taken since:
+
+   | Switch | Default here | What it does | Belobug's measurement (RX 7900 XTX) |
+   |---|---|---|---|
+   | `VICTORY_UNDER_FUSED` (6f3ede5b) | off | changed bytes under shaders' writes compared and put in in one pass | compare 0.42 -> 0.27 ms, frame within noise |
+   | `VICTORY_JOIN_BARRIERS` (d3a6c2c3) | off | barrier calls held and sent in one call | -2.4 of 79.5 ms (replay) |
+   | `VICTORY_UP_QUEUE` (d3a6c2c3, 53ed64ec) | off | card-memory copies brought up on a copy queue | copies were 5-6 ms of the drawing queue |
+   | `VICTORY_METER_THREAD` (f36a0fcf, redone on this base) | off | the meter's 5 s log block off the presenting thread | a ~30 ms hitch every 5 s gone |
+   | memory-map walk every 60 lines (fb28d49e) | on (as there) | the walk held the memory map and stalled the submitting thread | 11-13 ms stalls every 30 s gone |
+   | idle windows capped under RAM pressure (ffc2cf6f) | on (as there) | optional caches trimmed when system RAM is short | for 32 GB PCs |
+   | 888bf1e2 | on | other parts masked out before scanning buffer descriptor slots | fix |
+
+   **To try at home:** `scripts\ab-nvidia.ps1 -Exe <your game_scarlett_master.exe>` runs the game once
+   per switch (base, each one alone, all together); in each, load the same save, stand still at the
+   same spot ~60 s, quit. It prints a table of median/p95 frame time and keeps the logs in
+   `baseline\ab\`. Every switch is also in the F1 menu. The log says
+   `renderer port 2: N of 6 descriptor record stores of the title patched`; fewer than 6 means the
+   game build's bytes differ there and those sites were left alone.
+
+   Other projects looked at: **kelvaroq** (stellarr-studio) publishes ~10 fps in the prologue on an
+   RTX 5080; its "unified memory layer" (the copy loop removed) is not public yet: worth watching,
+   nothing to take today. **cool_fox** (codec-d, "CGBJ") was taken down on 2026-11-26; its mirrors
+   are not used here.
+
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,
    decides what comes first.

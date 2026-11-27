@@ -82,3 +82,6 @@ Thumbs.db
 # What the F1 menu saved
 /victory-settings.txt
 /victory-settings.*.txt
+
+# A/B runs (scripts/ab-nvidia.ps1)
+/baseline/
