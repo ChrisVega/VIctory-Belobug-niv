@@ -113,6 +113,11 @@ has more room.
    instead of 29 with it), and more card memory for title buffer copies (`VICTORY_CARD_BUFFERS_MB`
    3072 and 4096, default 2048 on 16 GB), and the submitting thread on a core of its own (`VICTORY_LANE_CORE=1`, new here: after Belobug 11511b81, made to work on CPUs whose cores are all alike, as the 7600X; the other five cores get everything else). Results in `baseline\ab-hardware\`.
 
+   **Built for this PC's processor:** `.cargo/config.toml` builds Windows binaries with
+   `-C target-cpu=native` (on the 7600X: Zen 4, AVX-512 included). The first build after this is a
+   full one. A binary made so may not start on an older processor; set `RUSTFLAGS` (even to a
+   space) to build for any x86-64 one. The shader translator's tests pass built for `znver4`.
+
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,
    decides what comes first.

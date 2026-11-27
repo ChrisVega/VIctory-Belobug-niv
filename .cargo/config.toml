@@ -1,2 +1,12 @@
 [alias]
 xtask = "run --quiet --package xtask --"
+
+# This fork is built on the PC it is played on, so Windows builds are made for
+# exactly that processor (on a Ryzen 7000: Zen 4, AVX-512 included), not for any
+# x86-64 one: the compiler may use every instruction it has, everywhere, not
+# only in the loops that ask for AVX2 at run time. A build made so may not
+# start on another, older processor. To build for any x86-64 processor (to
+# copy the build elsewhere), set RUSTFLAGS to something, even empty: it then
+# replaces these flags, e.g. in PowerShell: $env:RUSTFLAGS = ' '
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-cpu=native"]
