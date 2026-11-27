@@ -80,6 +80,8 @@ if (-not $CensusOnly) {
         VICTORY_TIMELINE        = (Join-Path $out 'timeline.json')
         VICTORY_TIMELINE_AT     = "$At"
         VICTORY_TIMELINE_FRAMES = '3'
+        # The census of which title memory the host could open in place (30 and 150 s in; crate::inplace).
+        VICTORY_INPLACE_PROBE   = '1'
     }
     foreach ($k in $More.Keys) { $switches[$k] = $More[$k] }
     $menuFile = Join-Path $repo 'victory-settings.txt'
@@ -98,7 +100,7 @@ if (-not $CensusOnly) {
         Where-Object LastWriteTime -ge $before | Sort-Object LastWriteTime | Select-Object -Last 1
     if ($log) {
         Copy-Item $log.FullName (Join-Path $out 'run.log')
-        Select-String -Path $log.FullName -Pattern "the card's time by|ms/frame \(|host wave lanes|host view heaps hold|renderer port 2:|the title asks for processors|memory: |memory, what holds it|left out" |
+        Select-String -Path $log.FullName -Pattern "the card's time by|ms/frame \(|host wave lanes|host view heaps hold|renderer port 2:|the title asks for processors|memory: |memory, what holds it|left out|in place" |
             Select-Object -Last 60 | ForEach-Object { $_.Line } | Set-Content (Join-Path $out 'run-summary.txt')
         Get-Content (Join-Path $out 'run-summary.txt') | Select-Object -Last 12 | Write-Host
     } else {

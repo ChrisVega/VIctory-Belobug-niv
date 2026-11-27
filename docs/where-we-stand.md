@@ -150,6 +150,17 @@ has more room.
    `noaffinity`) answers them as done without asking Windows. Whether the title pins at all is not
    known yet: the first log says.
 
+   **Before the first session:** `scripts\preflight.ps1` checks memory speed against what the
+   modules are made for (EXPO off shows here), the page file, Resizable BAR, GPU scheduling, the
+   power plan, and what the build needs; it changes nothing.
+
+   **Other launchers' settings, compared with ours:** `play-foxhound.ps1` already sets
+   `VICTORY_HEAP_SYNC_AT_SUBMIT=1` (so it is no test run), and does not set `VICTORY_PLACED_ORDER`
+   (the other launcher here does) nor `VICTORY_INPLACE` (no launcher does): both are test runs now
+   (`placedorder`, `inplace1`, `inplace2`). `VICTORY_PROCESS_PRIORITY=high` is new (`-Hardware`
+   run `highpriority`). A merge of DoubleGhosty/cool_fox whole was tried for a side branch: 245
+   conflicts in 34 files, 32 of them in the wave lowering both sides rewrote; not done.
+
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,
    decides what comes first.

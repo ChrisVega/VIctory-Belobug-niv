@@ -37,7 +37,6 @@ New-Item -ItemType Directory -Force $out | Out-Null
 $runs = [ordered]@{
     'base'        = @{}
     'descriptors' = @{ VICTORY_PORT_DESCRIPTORS = '1' }
-    'heapsync'    = @{ VICTORY_HEAP_SYNC_AT_SUBMIT = '1' }
     'fused'       = @{ VICTORY_UNDER_FUSED = '1' }
     'barriers'    = @{ VICTORY_JOIN_BARRIERS = '1' }
     'upqueue'     = @{ VICTORY_UP_QUEUE = '1' }
@@ -50,8 +49,14 @@ $runs = [ordered]@{
     # Not this fork's: the other launcher here (play-gta6-framegen.ps1) sets it, play-foxhound.ps1 does not.
     # A small copy at its place in a list no longer holds a whole submission back (40-60 ms where it did).
     'placedorder' = @{ VICTORY_PLACED_ORDER = '1' }
+    # In the code since fxceless's fork and set by no launcher: title memory used in place where the host
+    # can open it (crate::inplace). 1: windows of title memory outside buffers; 2: small title buffers too
+    # (its own notes say not to combine 2 with submissions that are not waited for, which the relay's are
+    # not: expect a wrong picture or worse, it is here to see what happens). Not in 'all'.
+    'inplace1'    = @{ VICTORY_INPLACE = '1' }
+    'inplace2'    = @{ VICTORY_INPLACE = '2' }
     'all'         = @{
-        VICTORY_PORT_DESCRIPTORS = '1'; VICTORY_HEAP_SYNC_AT_SUBMIT = '1'; VICTORY_UNDER_FUSED = '1'
+        VICTORY_PORT_DESCRIPTORS = '1'; VICTORY_UNDER_FUSED = '1'; VICTORY_PLACED_ORDER = '1'
         VICTORY_JOIN_BARRIERS = '1'; VICTORY_UP_QUEUE = '1'; VICTORY_METER_THREAD = '1'
         VICTORY_PORT_CONSTANTS = '1'; VICTORY_CBV_IN_PLACE = '1'; VICTORY_ROOT_CBV_RAW = '1'
         VICTORY_CBV_SHARE = '1'; VICTORY_UNWATCHED_DIFF = '1'
@@ -72,6 +77,8 @@ if ($Hardware) {
         'lanecore'    = @{ VICTORY_LANE_CORE = '1' }
         # What the game asks for processors (masks made for the console's eight cores) not passed on.
         'noaffinity'  = @{ VICTORY_TITLE_AFFINITY = '0' }
+        # The process in the high priority class (above normal by default).
+        'highpriority' = @{ VICTORY_PROCESS_PRIORITY = 'high' }
         # Windows the CPU fills straight into card memory over Resizable BAR (0 by default): needs BAR on
         # in the BIOS and a driver that offers it (the log says 'card memory the CPU maps supported=true').
         'bar1024'     = @{ VICTORY_WINDOWS_BAR_MB = '1024' }
