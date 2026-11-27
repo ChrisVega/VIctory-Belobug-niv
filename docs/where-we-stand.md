@@ -118,6 +118,12 @@ has more room.
    full one. A binary made so may not start on an older processor; set `RUSTFLAGS` (even to a
    space) to build for any x86-64 one. The shader translator's tests pass built for `znver4`.
 
+   **Profile-guided build:** `scripts\pgo.ps1 -Exe <...>` builds the layer with counters, starts a
+   session (play ~10 minutes, it runs slower), merges the counts and builds `target\pgo\victory.exe`
+   from them; play it with `play-nvidia.ps1 -Build pgo`, compare with `ab-nvidia.ps1 -Pgo`. The
+   counted build writes its counts every 30 s (`--cfg victory_pgo`), as the title may never exit
+   cleanly.
+
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,
    decides what comes first.

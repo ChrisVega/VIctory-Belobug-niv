@@ -197,7 +197,28 @@ enum Console {
     SeriesS,
 }
 
+/// Profile-guided builds (`scripts\\pgo.ps1`, built with `--cfg victory_pgo` and
+/// `-C profile-generate`): the counts are written out every 30 s while the
+/// title runs, not only at a clean exit, which a title may never make (it can
+/// end the process from its own code). Each write holds all counts so far.
+#[cfg(victory_pgo)]
+fn pgo_writer() {
+    unsafe extern "C" {
+        fn __llvm_profile_write_file() -> i32;
+    }
+    let _ = std::thread::Builder::new().name("victory-pgo".into()).spawn(|| {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(30));
+            // SAFETY: the profiling runtime's own entry point, which
+            // `-C profile-generate` links in; it takes its own lock.
+            unsafe { __llvm_profile_write_file() };
+        }
+    });
+}
+
 fn main() -> Result<()> {
+    #[cfg(victory_pgo)]
+    pgo_writer();
     // The audio recorder `run` starts for `VICTORY_AUDIO_CAPTURE`.
     #[cfg(all(windows, feature = "diagnostics"))]
     if std::env::var_os("VICTORY_AUDIO_CAPTURE").is_some() {

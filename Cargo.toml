@@ -45,6 +45,8 @@ tempfile = "3.27.0"
 opus-pure = "0.2.4"
 
 [workspace.lints.rust]
+# `--cfg victory_pgo`: the instrumented build of scripts/pgo.ps1.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(victory_pgo)"] }
 unsafe_op_in_unsafe_fn = "deny"
 unused_must_use = "deny"
 
@@ -71,6 +73,11 @@ opt-level = 2
 
 [profile.release]
 debug = "line-tables-only"
+
+# Profile-guided build (scripts/pgo.ps1): release code generation, in a folder
+# of its own (target\pgo) so the plain release build is left as it is.
+[profile.pgo]
+inherits = "release"
 
 # The development build: release code generation plus the `diagnostics`
 # feature (`cargo build --profile diag -p victory --features diagnostics`),

@@ -4,6 +4,7 @@
 #   .\scripts\ab-nvidia.ps1 -Exe 'D:\MyDump\game_scarlett_master.exe'
 #   .\scripts\ab-nvidia.ps1 -Exe ... -Only base,descriptors      just those runs
 #   .\scripts\ab-nvidia.ps1 -Summary                              the table again from the logs already made
+#   .\scripts\ab-nvidia.ps1 -Exe ... -Pgo                         the plain build against the profile-guided one (scripts\pgo.ps1)
 #   .\scripts\ab-nvidia.ps1 -Exe ... -Hardware                    the runs that tune for this PC instead: threads
 #                                                                  for 6 cores / 12 threads, Resizable BAR, more VRAM
 #
@@ -21,6 +22,7 @@ param(
     [int]$LastSeconds = 45,
     [switch]$Summary,
     [switch]$Hardware,
+    [switch]$Pgo,
     [hashtable]$More = @{}
 )
 $ErrorActionPreference = 'Stop'
@@ -68,6 +70,12 @@ if ($Hardware) {
         'cardbuf4096' = @{ VICTORY_CARD_BUFFERS_MB = '4096' }
     }
     $out = Join-Path $repo 'baseline\ab-hardware'
+    New-Item -ItemType Directory -Force $out | Out-Null
+}
+# -Pgo: the same switches (none), the plain release build against target\pgo (scripts\pgo.ps1).
+if ($Pgo) {
+    $runs = [ordered]@{ 'release' = @{}; 'pgo' = @{} }
+    $out = Join-Path $repo 'baseline\ab-pgo'
     New-Item -ItemType Directory -Force $out | Out-Null
 }
 if ($Only) { foreach ($k in @($runs.Keys)) { if ($k -notin $Only) { $runs.Remove($k) } } }
@@ -134,7 +142,8 @@ try {
         Write-Host "=== Run '$name': $(if ($runs[$name].Count) { ($runs[$name].Keys | ForEach-Object { "$_=$($runs[$name][$_])" }) -join ' ' } else { 'no extra switches' })"
         Write-Host '    Load the save, go to the spot, stand still ~60 s, then quit the game.'
         $before = Get-Date
-        & (Join-Path $PSScriptRoot 'play-foxhound.ps1') -Exe $Exe -More $switches
+        $build = if ($Pgo -and $name -eq 'pgo') { 'pgo' } else { 'release' }
+        & (Join-Path $PSScriptRoot 'play-foxhound.ps1') -Exe $Exe -Build $build -More $switches
         $log = Get-ChildItem $logs -Filter '*.log' -ErrorAction SilentlyContinue |
             Where-Object LastWriteTime -ge $before | Sort-Object LastWriteTime | Select-Object -Last 1
         if ($log) {

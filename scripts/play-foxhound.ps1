@@ -23,7 +23,8 @@
 # %LOCALAPPDATA%\victory\logs. Every VICTORY_... switch is described in a comment where the code reads it.
 param(
     [Parameter(Mandatory)][string]$Exe,
-    [ValidateSet('diag', 'release')][string]$Build = 'release',
+    # pgo: the profile-guided build scripts\pgo.ps1 makes (target\pgo).
+    [ValidateSet('diag', 'release', 'pgo')][string]$Build = 'release',
     [switch]$SeriesS,
     # 1440: output and scene 2560x1440 (Series X, the image is patched); 1080to1440: scene 1920x1080 upscaled by
     # the title; 4k: the stock Series X output (3840x2160).
@@ -44,6 +45,8 @@ param(
     [switch]$PrepareOnly,
     [switch]$NoPrepare,
     [switch]$NoBuild,
+    # A victory.exe to run as it is, in place of target\<Build> (scripts\pgo.ps1's instrumented one).
+    [string]$VictoryExe,
     [hashtable]$More = @{}
 )
 $repo = Split-Path $PSScriptRoot -Parent
@@ -136,6 +139,12 @@ $settings.VICTORY_MENU_PLAY = $MyInvocation.MyCommand.Path
 $settings.VICTORY_MENU_ARGS = "-Exe '$($Exe -replace "'", "''")' -Build $Build$(if ($NoFrameGenReady) { ' -NoFrameGenReady' })"
 
 $victory = Join-Path $repo "target\$Build\victory.exe"
+if ($VictoryExe) { $victory = (Resolve-Path $VictoryExe).Path; $NoBuild = $true }
+# The profile-guided build needs its profile (scripts\pgo.ps1 makes it).
+$pgoData = Join-Path $repo 'target\pgo-data\merged.profdata'
+if ($Build -eq 'pgo' -and -not $VictoryExe -and -not (Test-Path $pgoData)) {
+    Write-Host "No $($pgoData): run scripts\pgo.ps1 first (it plays one session to record the profile)."; return
+}
 # Built at every start: cargo does nothing when the sources did not change (seconds), and a pulled change
 # is never run with the old build. -NoBuild: the build there is, as it is.
 if (-not $NoBuild -or -not (Test-Path $victory)) {
@@ -147,6 +156,11 @@ if (-not $NoBuild -or -not (Test-Path $victory)) {
     if (Get-Command cargo -ErrorAction SilentlyContinue) { Push-Location $repo
     try {
         if ($Build -eq 'diag') { cargo build --locked --profile diag -p victory --features diagnostics }
+        elseif ($Build -eq 'pgo') {
+            # RUSTFLAGS replaces .cargo/config.toml's flags: the processor's own target is given again.
+            $env:RUSTFLAGS = "-C target-cpu=native -C profile-use=$pgoData -C llvm-args=-pgo-warn-mismatch=false"
+            try { cargo build --locked --profile pgo -p victory } finally { Remove-Item Env:RUSTFLAGS -ErrorAction SilentlyContinue }
+        }
         else { cargo build --release --locked -p victory }
     } finally { Pop-Location } }
     if (-not (Test-Path $victory)) { Write-Host "The build did not make $victory."; return }
