@@ -94,6 +94,8 @@ const ITEMS: &[Item] = &[
     // Belobug d3a6c2c3: card-memory copies on a copy queue; barrier calls joined.
     Item { var: "VICTORY_UP_QUEUE", label: "UPLOADS ON COPY QUEUE", values: UNSET_ON, live: false },
     Item { var: "VICTORY_JOIN_BARRIERS", label: "JOIN BARRIER CALLS", values: UNSET_ON, live: false },
+    // Belobug f36a0fcf: the meter's 5 s log lines off the presenting thread (a ~30 ms hitch).
+    Item { var: "VICTORY_METER_THREAD", label: "LOG LINES OFF THE LANE", values: UNSET_ON, live: false },
 ];
 /// The lines after the settings.
 const ACTIONS: [&str; 4] = ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];
