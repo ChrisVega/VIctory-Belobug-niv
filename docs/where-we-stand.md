@@ -105,10 +105,14 @@ has more room.
    990f2687. DoubleGhosty's ports 6 and 7 conflict here as much as Belobug's (12 places in
    `watch.rs`) and are not taken.
 
-   **GPU side, for Tuesday:** `scripts\gpu-profile.ps1 -Exe <...>` makes the two reports GPU work
-   is chosen from: a census of the shaders still kept at 64 lanes on a 32-lane card and why, and a
-   diagnostics run with every list timed on the card (`VICTORY_GPU_TIMING=1`) plus a timeline.
-   Results go to `baseline\gpu-<time>\`.
+   **Profiles, for Tuesday:** `scripts\gpu-profile.ps1 -Exe <...>` makes what the next work is
+   chosen from, in three parts: a census of the shaders still kept at 64 lanes on a 32-lane card
+   and why; a session for the processor's side (the busiest threads' stacks sampled for 30 s with
+   `VICTORY_PROFILE`, a timeline of 3 frames with every wait and who ended it, the locks' waits on
+   the frame-rate lines, the census of title memory the host could open in place); and a session
+   for the card's side with every list timed (`VICTORY_GPU_TIMING=1`, which changes how the
+   processor's side runs, hence its own session). Results go to `baseline\gpu-<time>\`, the
+   build's symbols with them.
 
    The launchers now run `cargo build` at every start (nothing to do: seconds), so a pulled change
    is never played with the old build; `-NoBuild` skips it.
