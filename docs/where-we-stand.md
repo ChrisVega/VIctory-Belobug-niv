@@ -87,8 +87,13 @@ has more room.
    game build's bytes differ there and those sites were left alone.
 
    Other projects looked at: **kelvaroq** (stellarr-studio) publishes ~10 fps in the prologue on an
-   RTX 5080; its "unified memory layer" (the copy loop removed) is not public yet: worth watching,
-   nothing to take today. **cool_fox** (codec-d, "CGBJ") was taken down on 2026-11-26; its mirrors
+   RTX 5080. Its public CPU patches are here already under other names: 0044 in-process copies
+   (`safecopy`), 0045 one write-watch asking (`VICTORY_ASK_ONCE`), 0046/0048 present ahead
+   (foxhound's relay), 0038/0039 constants in place and ReBAR copies (ports 1/5, `VICTORY_CBV_IN_PLACE`,
+   `VICTORY_WINDOWS_BAR_MB`). Not here: 0041 (mesh draws launched by an amplification stage of
+   theirs instead of a clamp pass each: GPU time; this base batches the clamps instead, and the
+   GPU-timed run will say whether they still cost much) and 0063 (its unified memory, ~2,000 lines
+   against an older base, not stable there either). **cool_fox** (codec-d, "CGBJ") was taken down on 2026-11-26; its mirrors
    are not used here.
 
    From the cool_fox line (DoubleGhosty/cool_fox; codec-d/cool_fox itself is gone, and its last
