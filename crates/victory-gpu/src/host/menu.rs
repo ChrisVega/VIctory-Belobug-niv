@@ -102,6 +102,8 @@ const ITEMS: &[Item] = &[
     Item { var: "VICTORY_ROOT_CBV_RAW", label: "ROOT CONSTANTS AS RAW", values: UNSET_ON, live: false },
     // crate::cores: the submitting thread on a core of its own (others get the rest).
     Item { var: "VICTORY_LANE_CORE", label: "SUBMIT THREAD OWN CORE", values: UNSET_ON, live: false },
+    // crate::cbv_place::share_on: a list copies the same constant buffer once.
+    Item { var: "VICTORY_CBV_SHARE", label: "SHARE CONSTANT COPIES", values: UNSET_ON, live: false },
 ];
 /// The lines after the settings.
 const ACTIONS: [&str; 4] = ["SAVE AND RESTART NOW", "SAVE FOR NEXT START", "RESET ALL TO PLAY DEFAULTS", "CLOSE"];

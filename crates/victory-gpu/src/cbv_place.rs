@@ -26,6 +26,34 @@
 
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
+/// Whether a list copies the same constant buffer once (`VICTORY_CBV_SHARE=1`,
+/// off by default): a second table of the list naming the same bytes of title
+/// memory for the same heap gets the first one's copy, instead of a copy of
+/// its own. All of a list's fills are taken when it is submitted, so both
+/// copies would hold the same bytes; a list's write of title memory between
+/// the two (`HostList::title_written`) starts over. Where the copy is made on
+/// the card (`VICTORY_CARD_STEPS`), every slot that shares it is pointed at
+/// the card's copy (`card_steps::FillTo::Shared`).
+pub(crate) fn share_on() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| crate::switch::on("VICTORY_CBV_SHARE"))
+}
+
+/// Since the last line: table constant buffers copied, and given a copy the
+/// list had made already, and those bytes.
+static SHARE: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
+
+/// A table constant buffer of `size` bytes was copied (`false`) or shared an
+/// earlier copy (`true`).
+pub(crate) fn shared(hit: bool, size: u32) {
+    if hit {
+        SHARE[1].fetch_add(1, Relaxed);
+        SHARE[2].fetch_add(u64::from(size), Relaxed);
+    } else {
+        SHARE[0].fetch_add(1, Relaxed);
+    }
+}
+
 /// Whether table constant buffers in place on 256 bytes are given in place.
 pub(crate) fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -91,6 +119,19 @@ pub(crate) fn count(placed: Placed, size: u32) {
 
 /// The line of every second, while the switch is on.
 pub(crate) fn line(frames: f64) {
+    if share_on() && frames > 0.0 {
+        let [copied, hits, bytes] = SHARE.each_ref().map(|n| n.swap(0, Relaxed));
+        if copied + hits > 0 {
+            tracing::info!(
+                "table constant buffers shared in their list (VICTORY_CBV_SHARE=1) per frame: {:.0} copied, {:.0} given a copy \
+                 made already ({:.1} %, {:.2} MB not copied)",
+                copied as f64 / frames,
+                hits as f64 / frames,
+                hits as f64 * 100.0 / (copied + hits) as f64,
+                bytes as f64 / frames / 1e6,
+            );
+        }
+    }
     if !on() || frames <= 0.0 {
         return;
     }

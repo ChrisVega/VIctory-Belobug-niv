@@ -120,6 +120,10 @@ pub(super) enum FillTo {
     /// A descriptor slot that shows the fill's memory, and nothing else does
     /// (title heap, slot): it is made to show our buffer instead.
     Slot(usize, u32),
+    /// Descriptor slots of one title heap that all show the fill's memory,
+    /// and nothing else does (`crate::cbv_place::share_on`): each is made to
+    /// show our buffer instead.
+    Shared(usize, Vec<u32>),
     /// A buffer the card can write, filled from its beginning.
     Buffer(ID3D12Resource),
 }
@@ -533,6 +537,8 @@ enum To {
     Copy(Arc<Shadow>, usize),
     /// A descriptor slot (title heap, slot).
     Slot(usize, u32),
+    /// Descriptor slots of one title heap ([`FillTo::Shared`]).
+    Slots(usize, Vec<u32>),
     /// A buffer's beginning.
     Buffer(ID3D12Resource),
 }
@@ -768,6 +774,7 @@ impl Host {
                 }
                 _ => match fill_to(runs, steps[i]) {
                     Some(FillTo::Slot(heap, index)) => To::Slot(heap, index),
+                    Some(FillTo::Shared(heap, slots)) => To::Slots(heap, slots),
                     Some(FillTo::Buffer(buffer)) => To::Buffer(buffer),
                     None => continue,
                 },
@@ -825,7 +832,7 @@ impl Host {
                 match &op.to {
                     To::Copy(to, dst) => writes.push((&to.buffer, to.offset(*dst as u64), op.at, len)),
                     To::Buffer(buffer) => writes.push((buffer, 0, op.at, len)),
-                    To::Slot(..) => {}
+                    To::Slot(..) | To::Slots(..) => {}
                 }
             }
             record(level == 0, &own.list.list, &own.between, &reads, &writes);
@@ -845,6 +852,11 @@ impl Host {
                 {
                     // (A heap that is gone: nothing can read the slot.)
                     crate::descriptor::constant_slot(*heap, *index, &own.between, gpu + op.at, op.len as u32);
+                }
+                if let To::Slots(heap, slots) = &op.to {
+                    for &index in slots.iter().filter(|&&i| i as usize / 4 % parts == part) {
+                        crate::descriptor::constant_slot(*heap, index, &own.between, gpu + op.at, op.len as u32);
+                    }
                 }
             }
         });
@@ -891,7 +903,7 @@ fn noted(ops: &[Op]) {
     for op in ops {
         let (to, dst) = match &op.to {
             To::Copy(to, dst) => (to.span(), *dst),
-            To::Slot(..) | To::Buffer(_) => ((0, 0), 0),
+            To::Slot(..) | To::Slots(..) | To::Buffer(_) => ((0, 0), 0),
         };
         let e = noted.entry((op.len, op.from.0.span(), to)).or_default();
         *e = (e.0 + 1, op.from.1, dst);

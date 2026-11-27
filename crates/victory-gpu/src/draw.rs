@@ -4787,12 +4787,29 @@ impl State {
                                 continue;
                             }
                         }
+                        let heap_at = std::ptr::from_ref(heap) as usize;
+                        // `VICTORY_CBV_SHARE=1` (`crate::cbv_place::share_on`):
+                        // the same bytes a table of this list had copied
+                        // already share that copy.
+                        let share = crate::cbv_place::share_on();
+                        if share
+                            && let Some((buffer, gpu)) =
+                                list.constants_shared(heap_at, address as *const u8, size as usize, index)
+                        {
+                            crate::cbv_place::shared(true, size);
+                            host.constant_at(index, &buffer, gpu, size);
+                            continue;
+                        }
                         let Some((buffer, gpu, to)) = list.scratch_held(u64::from(size)) else {
                             host.make_null(index);
                             continue;
                         };
-                        let slot = (std::ptr::from_ref(heap) as usize, index);
+                        let slot = (heap_at, index);
                         list.defer_constants(to, address as *const u8, size as usize, slot);
+                        if share {
+                            list.constants_noted(heap_at, address as *const u8, size as usize, &buffer, gpu);
+                            crate::cbv_place::shared(false, size);
+                        }
                         host.constant_at(index, &buffer, gpu, size);
                     }
                     Some(view) => {

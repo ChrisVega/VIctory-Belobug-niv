@@ -2476,6 +2476,13 @@ struct Deferred {
     /// Scratch memory [`HostList::fill_scratch`] fills since the list last
     /// wrote title memory (source, bytes): its host address.
     filled: std::collections::HashMap<(usize, usize), u64, std::hash::BuildHasherDefault<AddressHash>>,
+    /// With `VICTORY_CBV_SHARE=1` ([`crate::cbv_place::share_on`]): the
+    /// constant buffers [`HostList::defer_constants`] copies since the list
+    /// last wrote title memory (title heap, source, bytes): the buffer and
+    /// address of the copy, and its step in `copies`. All of a list's fills
+    /// are taken at its submission, so a second table naming the same bytes
+    /// gets the same copy.
+    constants: std::collections::HashMap<(usize, usize, usize), (ID3D12Resource, u64, usize), std::hash::BuildHasherDefault<AddressHash>>,
     /// Textures whose contents the list brings up to date.
     textures: std::collections::HashSet<usize, std::hash::BuildHasherDefault<AddressHash>>,
     /// Bottom-of-pipe writes, done once the list has run: address, what,
@@ -2517,6 +2524,7 @@ impl Deferred {
         self.refreshed.clear();
         self.gpu_written.clear();
         self.filled.clear();
+        self.constants.clear();
     }
 }
 
@@ -7432,6 +7440,45 @@ impl HostList {
         self.deferred()
             .copies
             .push(Step::Fill(dst as usize, src as usize, len, Some(card_steps::FillTo::Slot(slot.0, slot.1))));
+    }
+
+    /// With `VICTORY_CBV_SHARE=1`: notes the fill [`HostList::defer_constants`]
+    /// just recorded, of `len` bytes at `src` for a slot of `heap`, into
+    /// `buffer` at `gpu`, for [`HostList::constants_shared`].
+    pub(crate) fn constants_noted(&self, heap: usize, src: *const u8, len: usize, buffer: &ID3D12Resource, gpu: u64) {
+        let mut deferred = self.deferred();
+        let step = deferred.copies.len().wrapping_sub(1);
+        deferred.constants.insert((heap, src as usize, len), (buffer.clone(), gpu, step));
+    }
+
+    /// With `VICTORY_CBV_SHARE=1`: the copy an earlier table of this list made
+    /// of the same `len` bytes at `src` for `heap`, if there is one, with
+    /// `slot` added to the slots its fill shows (so that a fill done on the
+    /// card, `card_steps`, makes every one of them show its buffer).
+    pub(crate) fn constants_shared(&self, heap: usize, src: *const u8, len: usize, slot: u32) -> Option<(ID3D12Resource, u64)> {
+        let mut deferred = self.deferred();
+        let key = (heap, src as usize, len);
+        let &(_, _, step) = deferred.constants.get(&key)?;
+        let shared = match deferred.copies.get_mut(step) {
+            Some(Step::Fill(_, s, l, to)) if *s == src as usize && *l == len => match to {
+                Some(card_steps::FillTo::Slot(h, first)) if *h == heap => {
+                    *to = Some(card_steps::FillTo::Shared(heap, vec![*first, slot]));
+                    true
+                }
+                Some(card_steps::FillTo::Shared(h, slots)) if *h == heap => {
+                    slots.push(slot);
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        };
+        if !shared {
+            // (Its step is not the fill it was: not shared.)
+            deferred.constants.remove(&key);
+            return None;
+        }
+        deferred.constants.get(&key).map(|(buffer, gpu, _)| (buffer.clone(), *gpu))
     }
 
     /// As [`HostList::defer_fill`], for the beginning of a buffer
