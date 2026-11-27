@@ -94,6 +94,14 @@ fn build() -> [u8; 32] {
             bytes.extend_from_slice(b"VICTORY_EARLY_DEPTH=1");
             bytes.push(0);
         }
+        // Root constant buffers read as raw bytes (`VICTORY_ROOT_CBV_RAW=1`):
+        // only while it is on, so the translations cached without it keep
+        // their key.
+        if victory_shader::emit::root_constants_raw() {
+            tracing::info!("VICTORY_ROOT_CBV_RAW=1: root constant buffers are read as raw bytes through root SRVs");
+            bytes.extend_from_slice(b"VICTORY_ROOT_CBV_RAW=1");
+            bytes.push(0);
+        }
         // And which clean-up passes ran over the translated code.
         bytes.extend_from_slice(&victory_shader::emit::shader_opt().to_le_bytes());
         bytes

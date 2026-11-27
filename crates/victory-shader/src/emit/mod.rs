@@ -125,7 +125,7 @@ pub use rect::rect_list_gs;
 pub use shader::{
     MEMORY_FAULTS, MEMORY_PAGES, MEMORY_READ_ONLY, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SLOT_STRIDES,
     SLOT_STRIDES_COUNT, SLOT_TABLE_STRIDES, USER_DATA_SPACE, VIEW_INTEGER, VIEW_SIGNED, VIEW_STRIDE_BITS, USER_DISPATCH_THREADS_X, USER_MEMORY_BASE, USER_ROOT_ADDRESS, USER_VIEW_ADDRESS, USER_VIEW_BIAS,
-    raw_views, set_raw_views, set_view_heap_limit, view_heap_limit,
+    raw_views, root_constants_raw, set_raw_views, set_view_heap_limit, view_heap_limit,
 };
 
 /// The loop limit without an override: 2^20.
@@ -1255,6 +1255,74 @@ mod tests {
     use super::bitcode::Attr;
     use super::lower::LOOP_LIMIT;
     use super::parse_loop_limit;
+
+    /// `VICTORY_ROOT_CBV_RAW=1`: a constant buffer the code builds around a
+    /// root descriptor's address is read through the root SRV of that slot,
+    /// not the root constant buffer; without the switch, as before.
+    #[test]
+    fn root_constant_buffers_read_as_raw_bytes_with_the_switch() {
+        let words: [u32; 7] = [
+            0xBE82_03FF,
+            0xFFFF_FFFF, // s_mov_b32 s2, 0xffffffff (the buffer's size)
+            0xBE83_03FF,
+            0x3101_4FAC, // s_mov_b32 s3, 0x31014fac (dword 3)
+            0xF428_0100,
+            0xFA00_0010, // s_buffer_load_dwordx4 s[4:7], s[0:3], 0x10
+            0xBF81_0000, // s_endpgm
+        ];
+        let native = super::NativeProgram {
+            stage: super::HwStage::Cs,
+            wave64: false,
+            vgprs: 4,
+            layout: vec![crate::RootParam {
+                root: crate::RootType::Descriptor,
+                table_offset_dwords: 0,
+                sgprs: 2,
+                base_register: 0,
+                user_data: 0,
+                slot: 0,
+            }],
+            used: vec![crate::UsedResource {
+                kind: crate::ResourceType::Cbv,
+                root: crate::RootType::Descriptor,
+                table_offset_dwords: 0,
+                lower_bound: 0,
+                stride: 0,
+                dwords: 4,
+                user_data: 0,
+                slot: 0,
+            }],
+            io: crate::native::StageIo::Cs(crate::native::ComputeIo { rsrc2: 2 << 1, threads: [1, 1, 1] }),
+            code: words.iter().flat_map(|w| w.to_le_bytes()).collect(),
+        };
+        let lowered = |raw: bool| {
+            super::shader::ROOT_CONSTANTS_RAW_HERE.set(Some(raw));
+            let p = crate::ir::build(&native.code, native.wave64, native.vgprs).unwrap();
+            let res = crate::resource::track(&p, &native.layout, native.stage, None).unwrap();
+            let io = crate::io::raise(&p, &native).unwrap();
+            let st = crate::structure::structure(&p).unwrap();
+            let l = super::lower::lower(&super::lower::Parts {
+                native: &native,
+                p: &p,
+                st: &st,
+                io: &io,
+                res: &res,
+                inputs: Vec::new(),
+                outputs: Vec::new(),
+                prims: Vec::new(),
+                mesh_stride: 0,
+            });
+            super::shader::ROOT_CONSTANTS_RAW_HERE.set(None);
+            l.unwrap()
+        };
+        let before = lowered(false);
+        assert_eq!(before.root_cbvs, vec![0], "a root constant buffer without the switch");
+        assert!(before.root_srvs.is_empty());
+        let after = lowered(true);
+        assert!(after.root_cbvs.is_empty(), "no root constant buffer with the switch");
+        assert_eq!(after.root_srvs, vec![0], "read through the root SRV of its slot");
+        assert_ne!(before.dxil, after.dxil);
+    }
 
     /// The LLVM text `dxc -dumpbin` prints for a DXIL container, when dxc
     /// is installed.

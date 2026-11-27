@@ -191,6 +191,29 @@ pub fn set_raw_views(first: u32) {
     RAW_VIEWS.store(first, std::sync::atomic::Ordering::Relaxed);
 }
 
+#[cfg(test)]
+thread_local! {
+    /// For a test's thread alone: [`root_constants_raw`].
+    pub(crate) static ROOT_CONSTANTS_RAW_HERE: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// Root constant buffers read as raw bytes (`VICTORY_ROOT_CBV_RAW=1`; off by default): the root
+/// half of Belobug's renderer port 5, which needs no raw twins and so works on NVIDIA's capped
+/// view heaps. A root constant buffer (a root descriptor the title gives as one) is read as the
+/// root SRV `t<slot>` in [`ROOT_CBV_SPACE`], which the host binds at the title's address as it
+/// does any root SRV (`draw.rs`, `root_view`): a root SRV starts anywhere on 4 bytes, a root
+/// constant buffer on 256, so one the title gives off 256 bytes is no longer copied (64 KiB each)
+/// at every bind. Table constant buffers are not touched. Part of the translation: the shader
+/// cache keys on the switch.
+pub fn root_constants_raw() -> bool {
+    #[cfg(test)]
+    if let Some(on) = ROOT_CONSTANTS_RAW_HERE.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("VICTORY_ROOT_CBV_RAW").is_ok_and(|v| v.trim() == "1"))
+}
+
 /// See [`RAW_VIEWS`]: where shaders translated now read the buffers they pick (0: in place).
 pub fn raw_views() -> u32 {
     #[cfg(test)]
