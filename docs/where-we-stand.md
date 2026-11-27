@@ -105,6 +105,13 @@ has more room.
    The launchers now run `cargo build` at every start (nothing to do: seconds), so a pulled change
    is never played with the old build; `-NoBuild` skips it.
 
+   **For this PC (7600X, 4070 Ti SUPER 16 GB, 32 GB):** `scripts\ab-nvidia.ps1 -Exe <...> -Hardware`
+   tries thread counts for 6 cores / 12 threads (`VICTORY_THIN_THREADS` 6 and 4, default 8;
+   `VICTORY_JOIN_PARTS` 4, default 8), windows written into card memory over Resizable BAR
+   (`VICTORY_WINDOWS_BAR_MB` 512 and 1024, default 0; on another PC the card's lists took 26 ms
+   instead of 29 with it), and more card memory for title buffer copies (`VICTORY_CARD_BUFFERS_MB`
+   3072 and 4096, default 2048 on 16 GB). Results in `baseline\ab-hardware\`.
+
 2. **A baseline on the real PC.** Nothing is measured on a 7600X + 4070 Ti SUPER. One
    run with `-Build diag` and the F3 panel, the log in `%LOCALAPPDATA%\victory\logs`,
    decides what comes first.

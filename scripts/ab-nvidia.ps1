@@ -4,6 +4,8 @@
 #   .\scripts\ab-nvidia.ps1 -Exe 'D:\MyDump\game_scarlett_master.exe'
 #   .\scripts\ab-nvidia.ps1 -Exe ... -Only base,descriptors      just those runs
 #   .\scripts\ab-nvidia.ps1 -Summary                              the table again from the logs already made
+#   .\scripts\ab-nvidia.ps1 -Exe ... -Hardware                    the runs that tune for this PC instead: threads
+#                                                                  for 6 cores / 12 threads, Resizable BAR, more VRAM
 #
 # Each run starts the game through scripts\play-foxhound.ps1 (what play-nvidia.ps1 runs) with one set of switches. In each run:
 #   1. load the same save and walk to the same spot (a busy street is best);
@@ -18,6 +20,7 @@ param(
     [string[]]$Only,
     [int]$LastSeconds = 45,
     [switch]$Summary,
+    [switch]$Hardware,
     [hashtable]$More = @{}
 )
 $ErrorActionPreference = 'Stop'
@@ -41,6 +44,27 @@ $runs = [ordered]@{
         VICTORY_JOIN_BARRIERS = '1'; VICTORY_UP_QUEUE = '1'; VICTORY_METER_THREAD = '1'
         VICTORY_PORT_CONSTANTS = '1'; VICTORY_CBV_IN_PLACE = '1'
     }
+}
+# -Hardware: settings sized for a 6-core / 12-thread CPU and a 16 GB card with Resizable BAR. The base
+# run is the same; each other run changes one number.
+if ($Hardware) {
+    $runs = [ordered]@{
+        'base'        = @{}
+        # Threads translating list calls (8 by default) and parts a submission is joined from (8): with
+        # 12 logical cores and the title's own threads, fewer may wait less for a core.
+        'thin6'       = @{ VICTORY_THIN_THREADS = '6' }
+        'thin4'       = @{ VICTORY_THIN_THREADS = '4' }
+        'join4'       = @{ VICTORY_JOIN_PARTS = '4' }
+        # Windows the CPU fills straight into card memory over Resizable BAR (0 by default): needs BAR on
+        # in the BIOS and a driver that offers it (the log says 'card memory the CPU maps supported=true').
+        'bar512'      = @{ VICTORY_WINDOWS_BAR_MB = '512' }
+        'bar1024'     = @{ VICTORY_WINDOWS_BAR_MB = '1024' }
+        # Card memory for copies of title buffers (2048 MB by default on a 16 GB card).
+        'cardbuf3072' = @{ VICTORY_CARD_BUFFERS_MB = '3072' }
+        'cardbuf4096' = @{ VICTORY_CARD_BUFFERS_MB = '4096' }
+    }
+    $out = Join-Path $repo 'baseline\ab-hardware'
+    New-Item -ItemType Directory -Force $out | Out-Null
 }
 if ($Only) { foreach ($k in @($runs.Keys)) { if ($k -notin $Only) { $runs.Remove($k) } } }
 
