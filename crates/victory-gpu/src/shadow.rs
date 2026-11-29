@@ -5316,6 +5316,9 @@ impl Shadow {
         self.forward(address, len, |before, address, len| before.gpu_writes(list, address, len));
         #[cfg(feature = "diagnostics")]
         crate::facewatch::wrote(self.face_side(), address, len);
+        if crate::census::on() {
+            crate::census::gpu_writes(self.span(), self.place.is_some(), len);
+        }
         // In place the shaders write title memory itself: no snapshot, no
         // compare, nothing to copy back, and no wait on its account.
         // shortcut: another host copy of the same bytes (a title buffer
@@ -6185,6 +6188,9 @@ impl Shadow {
     /// write-watched). Returns the bytes copied.
     pub(crate) fn update(&self, address: usize, len: usize) -> usize {
         let n = self.update_ranges(address, len);
+        if crate::census::on() {
+            crate::census::refreshed(self.span(), self.place.is_some(), len, n);
+        }
         #[cfg(feature = "diagnostics")]
         crate::facewatch::looked(self.face_side(), address as u64, len as u64, self.data.cast_const());
         n

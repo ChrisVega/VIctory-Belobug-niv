@@ -1175,3 +1175,23 @@ Forks: [fever308/victory-corgi](https://github.com/fever308/victory-corgi)
 (`VICTORY_LAZY_BACK`, `VICTORY_REBAR`),
 [readmet3xt-lab/foxhound](https://github.com/readmet3xt-lab/foxhound) (this
 tree's base; 0.2.0-pre.5 of 2026-11-28 is newer than what is merged here).
+
+## 11. Measuring it: the shared-memory census (2026-11-29)
+
+`VICTORY_SHARED_CENSUS=1` (release builds too, no `diagnostics` needed)
+counts, for each host copy of title memory, what the card asked to read,
+what the title had changed and was copied up, what shaders declared they
+write, and what came back changed, with the number of frames each happened
+in. Every `VICTORY_SHARED_CENSUS_FRAMES` frames (300 by default) the log gets:
+
+- one `shared-memory census` line: copies read, how many of them both sides
+  change, their total size, and MB moved up and back per frame;
+- one line per class (`in_place`, `static`, `hot`, `warm`, `gpu_written`)
+  with counts by size (<64K, <1M, <16M, >=16M) and MB per frame;
+- the 12 copies that moved the most, by title address.
+
+`hot` copies (changed in at least half the frames that read them) are the
+ones zero-copy would serve best; `static` ones should stay on the card;
+`gpu_written` ones are where the copy-back waits come from. The census
+takes a lock per event, so read its bytes and counts, not frame times, from
+a run with it on. The code is `crates/victory-gpu/src/census.rs`.

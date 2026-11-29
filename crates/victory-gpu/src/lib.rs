@@ -138,6 +138,8 @@ mod memory;
 #[cfg(windows)]
 mod pairmiss;
 #[cfg(windows)]
+mod census;
+#[cfg(windows)]
 mod shadow;
 #[cfg(windows)]
 mod tiles;

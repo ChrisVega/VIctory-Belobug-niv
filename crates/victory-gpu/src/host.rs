@@ -6117,8 +6117,11 @@ impl RelayBack {
             }
         }
         land::spent(land::stat::BACK, merging);
-        for ((_, from, to), written) in self.work.iter().zip(written) {
+        for ((shadow, from, to), written) in self.work.iter().zip(written) {
             COPY_BACK[1].fetch_add(written, Ordering::Relaxed);
+            if crate::census::on() {
+                crate::census::came_back(shadow.span(), written as usize);
+            }
             #[cfg(feature = "diagnostics")]
             crate::copystat::compared(*from, to - from, written as usize);
             let _ = (from, to);
@@ -6584,6 +6587,9 @@ fn hand_back(back: &[Declared]) {
         for ((shadow, from, to), found) in work.iter().zip(found) {
             let written = shadow.copy_back_with(*from, to - from, Some(found));
             COPY_BACK[1].fetch_add(written as u64, Ordering::Relaxed);
+            if crate::census::on() {
+                crate::census::came_back(shadow.span(), written);
+            }
             #[cfg(feature = "diagnostics")]
             crate::copystat::compared(*from, to - from, written);
         }
@@ -6616,6 +6622,9 @@ fn hand_back(back: &[Declared]) {
         for (from, to) in spans {
             let written = shadow.copy_back(from, to - from);
             COPY_BACK[1].fetch_add(written as u64, Ordering::Relaxed);
+            if crate::census::on() {
+                crate::census::came_back(shadow.span(), written);
+            }
             #[cfg(feature = "diagnostics")]
             crate::copystat::compared(from, to - from, written);
         }
@@ -7884,7 +7893,11 @@ impl Host {
                     // SAFETY: the mapping of the fetched bytes, `total` of
                     // them; the copy into it has run, and the next waits
                     // for this call.
-                    put.fetch_add(unsafe { run[0].0.land_card(&addressed, after, &mut notes) }, Ordering::Relaxed);
+                    let landed = unsafe { run[0].0.land_card(&addressed, after, &mut notes) };
+                    put.fetch_add(landed, Ordering::Relaxed);
+                    if crate::census::on() {
+                        crate::census::came_back(run[0].0.span(), landed as usize);
+                    }
                 }
                 notes.flush();
                 land::spent(land::stat::CARD_ALL, working);
@@ -7903,6 +7916,9 @@ impl Host {
                 let gpu = unsafe { std::slice::from_raw_parts((data + *at as usize) as *const u8, hi - lo) };
                 let merged = shadow.card_merge_relay(*lo, gpu, after, &mut title);
                 shadow.walls_merged(gpu.len(), merged);
+                if crate::census::on() {
+                    crate::census::came_back(shadow.span(), merged);
+                }
                 written += merged as u64;
             }
         }
@@ -8267,6 +8283,9 @@ impl Host {
         }
         for (r, written) in plan.ranges.iter().zip(written) {
             COPY_BACK[1].fetch_add(written as u64, Ordering::Relaxed);
+            if crate::census::on() {
+                crate::census::came_back(r.shadow.span(), written);
+            }
             let (from, to) = r.declared;
             #[cfg(feature = "diagnostics")]
             crate::copystat::compared(from, to - from, written);
@@ -13848,6 +13867,9 @@ impl Meter {
     /// Counts a presented frame.
     fn frame(&mut self, hwnd: HWND, first: i32, retry: Option<i32>) {
         crate::pipeline::presented();
+        if crate::census::on() {
+            crate::census::presented();
+        }
         #[cfg(feature = "diagnostics")]
         tracing::debug!(target: "victory_gpu::frame", token = crate::frame::current(), "present");
         #[cfg(feature = "diagnostics")]
