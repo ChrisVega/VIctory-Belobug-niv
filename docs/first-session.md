@@ -35,7 +35,7 @@ In every test run: load the save, stand still at the same spot for about 90 seco
 
 1. The switches most likely to matter (7 runs):
    ```powershell
-   .\scripts\ab-nvidia.ps1 -Exe '...' -Only base,placedorder,constants,cbvplace,cbvshare,descriptors,all
+   .\scripts\ab-nvidia.ps1 -Exe '...' -Only base,placedorder,constants,cbvraw,cbvonce,descriptors,all
    ```
 2. Where the time goes (a shader report, then two sessions; follow what it says):
    ```powershell

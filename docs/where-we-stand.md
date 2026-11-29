@@ -3,6 +3,32 @@
 Target PC: Ryzen 5 7600X, 32 GB DDR5, GeForce RTX 4070 Ti SUPER 16 GB.
 Nothing below has been run on that PC yet: every number is someone else's.
 
+## 2026-11-29: upstream merged again (trustno1-coder/VIctory-NVIDIA fbe3dc20)
+
+Upstream's 1,758 commits since df2daafe are in (DLSS/FSR frame generation work, the
+F1 menu's new lines, heap hooks, renderer port 5, an upload copy queue, CPU placement
+for Ryzen and two-CCD parts, many fixes). Where this fork and upstream had built the
+same thing, upstream's is kept and this fork's is gone; the older notes below still
+name them:
+
+| This fork's switch | Upstream's in its place |
+|---|---|
+| `VICTORY_PORT_DESCRIPTORS` (renderer port 2) | `VICTORY_HEAP_HOOKS=1` (the same six stores, hooked) |
+| `VICTORY_CBV_IN_PLACE`, `VICTORY_ROOT_CBV_RAW` | `VICTORY_PORT_CBV=1` (renderer port 5, tables and root) |
+| `VICTORY_CBV_SHARE` | `VICTORY_CBV_ONCE=1` |
+| `VICTORY_UP_QUEUE`, `VICTORY_JOIN_BARRIERS` | `VICTORY_UPLOAD_QUEUE=<MiB>` (no barrier joining) |
+| `VICTORY_UNDER_FUSED` | always fused now (`word_runs_and_update`) |
+| `VICTORY_LANE_CORE` | `VICTORY_SUBMIT_CORE_ALONE=1` |
+| `VICTORY_TITLE_AFFINITY=0` | `VICTORY_TITLE_AFFINITY=free` (default `fast`) |
+| `VICTORY_EXACT_REUSE` | upstream's exact-copy pool (`VICTORY_EXACT_POOL_MB`) |
+| `VICTORY_METER_THREAD`, `VICTORY_UNWATCHED_DIFF` | none: left out, both were unmeasured |
+
+Kept from this fork: stages of a draw sharing one descriptor snapshot (063496d3), the
+Wave64 `s_cbranch_scc0/1` lowering (266b34e1, #66), the profile-guided build and the A/B
+scripts (`scripts/ab-nvidia.ps1` now names upstream's switches). Upstream's three issue
+moderation workflows (game requests, spam, title labels) are left out: they act on that
+repository's issues.
+
 ## What the branch `nvidia` is
 
 | Layer | From | What it brings |

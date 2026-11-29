@@ -13,6 +13,8 @@
 
 # Local configuration (contains paths to YOUR files)
 /victory.toml
+# What scripts\play-foxhound.exe is given when started with no arguments (Steam's "Play")
+/scripts/play-args.txt
 
 # Places people tend to drop data into. Keep data outside the repo instead.
 /game/
@@ -87,3 +89,5 @@ Thumbs.db
 
 # A/B runs (scripts/ab-nvidia.ps1)
 /baseline/
+# A mod's overlay settings (DLSS Enabler writes it into the folder the launcher runs from)
+/imgui.ini

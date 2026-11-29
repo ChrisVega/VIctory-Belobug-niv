@@ -36,16 +36,16 @@ New-Item -ItemType Directory -Force $out | Out-Null
 # name, switches
 $runs = [ordered]@{
     'base'        = @{}
-    'descriptors' = @{ VICTORY_PORT_DESCRIPTORS = '1' }
-    'fused'       = @{ VICTORY_UNDER_FUSED = '1' }
-    'barriers'    = @{ VICTORY_JOIN_BARRIERS = '1' }
-    'upqueue'     = @{ VICTORY_UP_QUEUE = '1' }
-    'meter'       = @{ VICTORY_METER_THREAD = '1' }
+    # Upstream's descriptor heap hooks: the title's six record stores tell their slots (what this fork's
+    # renderer port 2 did; upstream took the idea over, and it replaces the port here since 2026-11-29).
+    'descriptors' = @{ VICTORY_HEAP_HOOKS = '1' }
+    # Upstream's copy queue for buffer uploads (1: every upload; N: those of N MiB or more).
+    'upqueue'     = @{ VICTORY_UPLOAD_QUEUE = '1' }
     'constants'   = @{ VICTORY_PORT_CONSTANTS = '1' }
-    'cbvplace'    = @{ VICTORY_PORT_CONSTANTS = '1'; VICTORY_CBV_IN_PLACE = '1' }
-    'rootraw'     = @{ VICTORY_ROOT_CBV_RAW = '1' }
-    'cbvshare'    = @{ VICTORY_CBV_SHARE = '1' }
-    'unwatched'   = @{ VICTORY_UNWATCHED_DIFF = '1' }
+    # Upstream's renderer port 5: constant buffers read as raw bytes where they are (tables and root ones).
+    'cbvraw'      = @{ VICTORY_PORT_CONSTANTS = '1'; VICTORY_PORT_CBV = '1' }
+    # Upstream's: a list copies each constant buffer once.
+    'cbvonce'     = @{ VICTORY_CBV_ONCE = '1' }
     # Not this fork's: the other launcher here (play-gta6-framegen.ps1) sets it, play-foxhound.ps1 does not.
     # A small copy at its place in a list no longer holds a whole submission back (40-60 ms where it did).
     'placedorder' = @{ VICTORY_PLACED_ORDER = '1' }
@@ -56,12 +56,10 @@ $runs = [ordered]@{
     'inplace1'    = @{ VICTORY_INPLACE = '1' }
     'inplace2'    = @{ VICTORY_INPLACE = '2' }
     'all'         = @{
-        VICTORY_PORT_DESCRIPTORS = '1'; VICTORY_UNDER_FUSED = '1'; VICTORY_PLACED_ORDER = '1'
-        VICTORY_JOIN_BARRIERS = '1'; VICTORY_UP_QUEUE = '1'; VICTORY_METER_THREAD = '1'
-        VICTORY_PORT_CONSTANTS = '1'; VICTORY_CBV_IN_PLACE = '1'; VICTORY_ROOT_CBV_RAW = '1'
-        VICTORY_CBV_SHARE = '1'; VICTORY_UNWATCHED_DIFF = '1'
+        VICTORY_HEAP_HOOKS = '1'; VICTORY_PLACED_ORDER = '1'; VICTORY_UPLOAD_QUEUE = '1'
+        VICTORY_PORT_CONSTANTS = '1'; VICTORY_PORT_CBV = '1'; VICTORY_CBV_ONCE = '1'
     }
-}
+}}
 # -Hardware: settings sized for a 6-core / 12-thread CPU and a 16 GB card with Resizable BAR. The base
 # run is the same; each other run changes one number.
 if ($Hardware) {
@@ -73,10 +71,13 @@ if ($Hardware) {
         'pools-up'    = @{ VICTORY_THIN_THREADS = '12'; VICTORY_UNDER_THREADS = '8'; VICTORY_LAND_THREADS = '6' }
         'pools-down'  = @{ VICTORY_THIN_THREADS = '6'; VICTORY_UNDER_THREADS = '4'; VICTORY_LAND_THREADS = '2' }
         'thin4'       = @{ VICTORY_THIN_THREADS = '4' }
-        # The submitting thread on a core of its own; the title's threads and ours on the other five.
-        'lanecore'    = @{ VICTORY_LANE_CORE = '1' }
-        # What the game asks for processors (masks made for the console's eight cores) not passed on.
-        'noaffinity'  = @{ VICTORY_TITLE_AFFINITY = '0' }
+        # The submitting thread on a core of its own; the title's threads and ours on the other five
+        # (upstream's, where all cores are alike and there are six or more).
+        'lanecore'    = @{ VICTORY_SUBMIT_CORE_ALONE = '1' }
+        # What the game asks for processors (masks made for the console's eight cores) left to Windows.
+        'noaffinity'  = @{ VICTORY_TITLE_AFFINITY = 'free' }
+        # Buffer-view slots scanned by a word mask, not slot by slot (upstream's, measured on Ryzen).
+        'ryzenprep'   = @{ VICTORY_RYZEN_PREP = '1' }
         # The process in the high priority class (above normal by default).
         'highpriority' = @{ VICTORY_PROCESS_PRIORITY = 'high' }
         # Windows the CPU fills straight into card memory over Resizable BAR (0 by default): needs BAR on
